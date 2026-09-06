@@ -1,0 +1,6 @@
+selenium>=4.20.0
+python-dotenv>=1.0.0
+webdriver-manager>=4.0.1
+colorama>=0.4.6
+requests>=2.31.0
+# pip install ocacaptcha  # optional: chỉ cần nếu dùng CAPTCHA_API_KEY

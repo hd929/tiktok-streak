@@ -1,4 +1,25 @@
-/node_modules
-/dist
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# TikTok Streak session & profile
+cookies.json
+chrome_profile/
+streak_history.json
+*.log
+
+# Environment variables
 .env
-/__pycache__
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,123 @@
+import os
+import sys
+import random
+from pathlib import Path
+
+# Ensure UTF-8 stdout/stderr on Windows
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+from dotenv import load_dotenv
+
+# Initialize Colorama if available
+try:
+    from colorama import init, Fore, Style
+    init(autoreset=True)
+    COLOR_SUPPORT = True
+except ImportError:
+    COLOR_SUPPORT = False
+
+
+# Root directory
+BASE_DIR = Path(__file__).resolve().parent
+
+# Load environment variables
+ENV_FILE = BASE_DIR / ".env"
+if ENV_FILE.exists():
+    load_dotenv(dotenv_path=ENV_FILE)
+else:
+    load_dotenv()
+
+
+class Logger:
+    """Pretty terminal logger for TikTok Streak Auto."""
+
+    @staticmethod
+    def _format(prefix, color, message):
+        if COLOR_SUPPORT:
+            print(f"{color}{prefix}{Style.RESET_ALL} {message}")
+        else:
+            print(f"{prefix} {message}")
+
+    @classmethod
+    def info(cls, message):
+        cls._format("[INFO]", Fore.CYAN if COLOR_SUPPORT else "", message)
+
+    @classmethod
+    def success(cls, message):
+        cls._format("[SUCCESS]", Fore.GREEN if COLOR_SUPPORT else "", message)
+
+    @classmethod
+    def warning(cls, message):
+        cls._format("[WARNING]", Fore.YELLOW if COLOR_SUPPORT else "", message)
+
+    @classmethod
+    def error(cls, message):
+        cls._format("[ERROR]", Fore.RED if COLOR_SUPPORT else "", message)
+
+    @classmethod
+    def streak(cls, message):
+        cls._format("[🔥 STREAK]", Fore.MAGENTA if COLOR_SUPPORT else "", message)
+
+    @classmethod
+    def banner(cls):
+        border = "=" * 60
+        text = "🔥 TIKTOK STREAK AUTO BOT - PRO EDITION 🔥"
+        if COLOR_SUPPORT:
+            print(f"{Fore.MAGENTA}{border}")
+            print(f"{Fore.YELLOW}{Style.BRIGHT}{text.center(60)}")
+            print(f"{Fore.MAGENTA}{border}{Style.RESET_ALL}\n")
+        else:
+            print(border)
+            print(text.center(60))
+            print(border + "\n")
+
+
+class Config:
+    """Centralized configuration for TikTok Streak Auto."""
+
+    # Paths
+    BASE_DIR = BASE_DIR
+    COOKIES_FILE = BASE_DIR / os.getenv("COOKIES_FILE", "cookies.json")
+    USER_DATA_DIR = BASE_DIR / os.getenv("USER_DATA_DIR", "chrome_profile")
+    FRIENDS_CSV = BASE_DIR / os.getenv("FRIENDS_CSV", "friends.csv")
+    HISTORY_FILE = BASE_DIR / os.getenv("HISTORY_FILE", "streak_history.json")
+
+    # Credentials & Manual Session/Cookie
+    TIKTOK_SESSION_ID = os.getenv("TIKTOK_SESSION_ID", "").strip()
+    TIKTOK_COOKIE_RAW = os.getenv("TIKTOK_COOKIE_RAW", "").strip()
+    TIKTOK_USERNAME = os.getenv("TIKTOK_USERNAME", "").strip()
+    TIKTOK_PASSWORD = os.getenv("TIKTOK_PASSWORD", "").strip()
+    CAPTCHA_API_KEY = os.getenv("CAPTCHA_API_KEY", "").strip()
+
+    # Message configuration
+    RAW_MESSAGE = os.getenv("MESSAGE", "🔥")
+
+    # Browser & Bot settings
+    HEADLESS = os.getenv("HEADLESS", "false").lower() in ("true", "1", "yes")
+    DELAY_MIN = float(os.getenv("DELAY_MIN", "6.0"))
+    DELAY_MAX = float(os.getenv("DELAY_MAX", "15.0"))
+    TYPING_SPEED = float(os.getenv("TYPING_SPEED", "0.08"))
+    MAX_RETRIES = int(os.getenv("MAX_RETRIES", "3"))
+    DRY_RUN = os.getenv("DRY_RUN", "false").lower() in ("true", "1", "yes")
+    LANGUAGE = os.getenv("LANGUAGE", "vi")
+
+    @classmethod
+    def get_random_message(cls, custom_text=None):
+        """Pick a random message from the configured pool or custom text."""
+        source = custom_text if custom_text else cls.RAW_MESSAGE
+        if not source:
+            return "🔥"
+        options = [m.strip() for m in source.split("|") if m.strip()]
+        return random.choice(options) if options else "🔥"
+
+    @classmethod
+    def get_random_delay(cls, min_delay=None, max_delay=None):
+        """Return a randomized float delay between min and max."""
+        d_min = min_delay if min_delay is not None else cls.DELAY_MIN
+        d_max = max_delay if max_delay is not None else cls.DELAY_MAX
+        return round(random.uniform(d_min, d_max), 2)
