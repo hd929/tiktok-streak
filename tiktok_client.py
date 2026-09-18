@@ -224,6 +224,8 @@ class TikTokClient:
     def get_conversation_elements(self):
         """Find all conversation items in the inbox sidebar."""
         selectors = [
+            (By.XPATH, '//div[contains(@class, "DivItemWrapper")]'),
+            (By.XPATH, '//p[@data-e2e="dm-new-conversation-nickname"]/ancestor::div[contains(@class, "DivItemWrapper")]'),
             (By.CSS_SELECTOR, '[data-e2e="chat-item"]'),
             (By.XPATH, '//div[contains(@class, "PInfoNickname")]/ancestor::div[@role="listitem" or contains(@class, "Item") or @data-e2e]'),
             (By.XPATH, '//div[contains(@class, "PInfoNickname")]'),
@@ -240,38 +242,41 @@ class TikTokClient:
             if element:
                 self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", element)
                 time.sleep(0.3)
-                element.click()
+                self.driver.execute_script("arguments[0].click();", element)
                 time.sleep(1.2)
 
-            # 1. Look specifically for links with '@' in text (e.g. 'hqt\n@hoathang34.zzz')
-            links = self.driver.find_elements(By.XPATH, "//a[contains(@href, '/@')]")
+            # 1. Target the chat header specifically
+            header_selectors = [
+                '//div[contains(@class, "DivChatHeader")]',
+                '//div[contains(@class, "ChatRoomHeader")]',
+                '//div[contains(@class, "Header") and not(contains(@class, "DivSideNav"))]',
+            ]
+            for h_sel in header_selectors:
+                headers = self.driver.find_elements(By.XPATH, h_sel)
+                for header in headers:
+                    # Check <a> tags inside header
+                    links = header.find_elements(By.XPATH, './/a[contains(@href, "/@")]')
+                    for link in links:
+                        href = link.get_attribute("href") or ""
+                        if "/video/" not in href and "/photo/" not in href:
+                            match = re.search(r"/@([a-zA-Z0-9._-]+)(?:[?#/]|$)", href)
+                            if match and not match.group(1).isdigit():
+                                return match.group(1)
+
+                    # Check text inside header
+                    txt = header.text or ""
+                    match = re.search(r"@([a-zA-Z0-9._-]+)", txt)
+                    if match and not match.group(1).isdigit():
+                        return match.group(1)
+
+            # 2. Fallback: search profile links excluding video/photo across page
+            links = self.driver.find_elements(By.XPATH, "//a[contains(@href, '/@') and not(contains(@href, '/video/')) and not(contains(@href, '/photo/'))]")
             for link in links:
                 txt = link.text or ""
                 if "@" in txt:
                     match = re.search(r"@([a-zA-Z0-9._-]+)", txt)
-                    if match:
+                    if match and not match.group(1).isdigit():
                         return match.group(1)
-
-            # 2. Check header text for '@'
-            header_els = self.driver.find_elements(
-                By.XPATH,
-                "//div[contains(@class, 'ChatRoomHeader') or contains(@class, 'Header')]//*[contains(text(), '@')]"
-            )
-            for el in header_els:
-                txt = el.text or ""
-                match = re.search(r"@([a-zA-Z0-9._-]+)", txt)
-                if match:
-                    return match.group(1)
-
-            # 3. Check profile links excluding video/photo
-            for link in links:
-                href = link.get_attribute("href") or ""
-                if "/video/" not in href and "/photo/" not in href:
-                    match = re.search(r"/@([a-zA-Z0-9._-]+)(?:[?#/]|$)", href)
-                    if match:
-                        uname = match.group(1)
-                        if not uname.isdigit():
-                            return uname
 
             return None
         except Exception as e:
@@ -307,7 +312,7 @@ class TikTokClient:
                 # Scroll item into view & click
                 self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
                 time.sleep(0.3)
-                item.click()
+                self.driver.execute_script("arguments[0].click();", item)
                 time.sleep(1.2)
 
                 username = self.extract_username_from_conversation(item)
@@ -390,6 +395,16 @@ class TikTokClient:
 
         self.navigate_to_inbox()
 
+        # Reset sidebar scroll to top before searching
+        try:
+            self.driver.execute_script("""
+                const lists = document.querySelectorAll('div[class*="ChatList"], div[class*="chat-list"], ul[class*="chat"], div[role="list"], div[class*="DivSideNav"]');
+                lists.forEach(l => l.scrollTop = 0);
+            """)
+            time.sleep(0.5)
+        except Exception:
+            pass
+
         # 2. Find and open target conversation
         items = self.get_conversation_elements()
         if len(items) < 3:
@@ -409,8 +424,8 @@ class TikTokClient:
             try:
                 self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
                 time.sleep(0.3)
-                item.click()
-                time.sleep(1.0)
+                self.driver.execute_script("arguments[0].click();", item)
+                time.sleep(1.2)
 
                 current_user = self.extract_username_from_conversation()
                 if current_user and current_user.lower() == user_clean.lower():
@@ -423,7 +438,7 @@ class TikTokClient:
         if not target_found:
             for _ in range(4):
                 self.driver.execute_script("""
-                    const lists = document.querySelectorAll('div[class*="ChatList"], div[class*="chat-list"], ul[class*="chat"], div[role="list"]');
+                    const lists = document.querySelectorAll('div[class*="ChatList"], div[class*="chat-list"], ul[class*="chat"], div[role="list"], div[class*="DivSideNav"]');
                     lists.forEach(l => l.scrollTop += 500);
                 """)
                 time.sleep(1.2)
@@ -432,8 +447,8 @@ class TikTokClient:
                     try:
                         self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
                         time.sleep(0.3)
-                        item.click()
-                        time.sleep(1.0)
+                        self.driver.execute_script("arguments[0].click();", item)
+                        time.sleep(1.2)
                         current_user = self.extract_username_from_conversation()
                         if current_user and current_user.lower() == user_clean.lower():
                             target_found = True
