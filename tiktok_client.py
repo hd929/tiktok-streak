@@ -245,38 +245,30 @@ class TikTokClient:
                 self.driver.execute_script("arguments[0].click();", element)
                 time.sleep(1.2)
 
-            # 1. Target the chat header specifically
-            header_selectors = [
-                '//div[contains(@class, "DivChatHeader")]',
-                '//div[contains(@class, "ChatRoomHeader")]',
-                '//div[contains(@class, "Header") and not(contains(@class, "DivSideNav"))]',
-            ]
-            for h_sel in header_selectors:
-                headers = self.driver.find_elements(By.XPATH, h_sel)
-                for header in headers:
-                    # Check <a> tags inside header
-                    links = header.find_elements(By.XPATH, './/a[contains(@href, "/@")]')
-                    for link in links:
-                        href = link.get_attribute("href") or ""
-                        if "/video/" not in href and "/photo/" not in href:
-                            match = re.search(r"/@([a-zA-Z0-9._-]+)(?:[?#/]|$)", href)
-                            if match and not match.group(1).isdigit():
-                                return match.group(1)
+            # 1. Target the active chat header specifically
+            headers = self.driver.find_elements(
+                By.XPATH,
+                '//div[contains(@class, "DivChatHeader") or contains(@class, "ChatRoomHeader")]'
+            )
+            for header in headers:
+                txt = header.text or ""
+                # Skip group chats
+                if "thành viên" in txt.lower() or "members" in txt.lower():
+                    continue
 
-                    # Check text inside header
-                    txt = header.text or ""
-                    match = re.search(r"@([a-zA-Z0-9._-]+)", txt)
-                    if match and not match.group(1).isdigit():
-                        return match.group(1)
+                # Priority A: Check <a> tags inside header
+                links = header.find_elements(By.XPATH, './/a[contains(@href, "/@")]')
+                for link in links:
+                    href = link.get_attribute("href") or ""
+                    if "/video/" not in href and "/photo/" not in href:
+                        match = re.search(r"/@([a-zA-Z0-9._-]+)(?:[?#/]|$)", href)
+                        if match and not match.group(1).isdigit():
+                            return match.group(1)
 
-            # 2. Fallback: search profile links excluding video/photo across page
-            links = self.driver.find_elements(By.XPATH, "//a[contains(@href, '/@') and not(contains(@href, '/video/')) and not(contains(@href, '/photo/'))]")
-            for link in links:
-                txt = link.text or ""
-                if "@" in txt:
-                    match = re.search(r"@([a-zA-Z0-9._-]+)", txt)
-                    if match and not match.group(1).isdigit():
-                        return match.group(1)
+                # Priority B: Check text inside header
+                match = re.search(r"@([a-zA-Z0-9._-]+)", txt)
+                if match and not match.group(1).isdigit():
+                    return match.group(1)
 
             return None
         except Exception as e:
