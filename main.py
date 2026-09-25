@@ -1,5 +1,6 @@
 import argparse
 import csv
+import datetime
 import sys
 import time
 from pathlib import Path
@@ -79,6 +80,7 @@ def main():
             Logger.error("Chưa đăng nhập! Vui lòng chạy 'python login.py' để đăng nhập lưu cookie trước.")
             return
 
+        details = []
         total = len(targets)
         for idx, username in enumerate(targets, 1):
             Logger.info(f"\n--- [{idx}/{total}] Đang xử lý: @{username} ---")
@@ -87,6 +89,7 @@ def main():
             if not args.force and client.history.has_sent_today(username):
                 Logger.info(f"⏭️ Bỏ qua @{username} (Đã gửi streak hôm nay)")
                 skipped_count += 1
+                details.append((username, "skipped", None))
                 continue
 
             # Send streak message
@@ -99,8 +102,11 @@ def main():
 
             if ok:
                 success_count += 1
+                now_str = datetime.datetime.now().strftime("%H:%M")
+                details.append((username, "success", now_str))
             else:
                 failed_count += 1
+                details.append((username, "failed", None))
 
             # Sleep randomized delay between targets
             if idx < total:
@@ -116,6 +122,13 @@ def main():
         if failed_count > 0:
             Logger.error(f"  • Thất bại: {failed_count}")
         print("=" * 50 + "\n")
+
+        # Send Telegram notification if configured
+        try:
+            from telegram_bot import send_streak_report
+            send_streak_report(total, success_count, skipped_count, failed_count, details)
+        except Exception as te:
+            Logger.warning(f"Không thể gửi báo cáo Telegram: {te}")
 
     except KeyboardInterrupt:
         Logger.warning("\nQuá trình đã bị ngắt bởi người dùng.")
