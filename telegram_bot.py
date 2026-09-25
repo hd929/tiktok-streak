@@ -91,7 +91,7 @@ def send_streak_report(total, success_count, skipped_count, failed_count, detail
     except Exception:
         pass
 
-    msg.append("⏰ <i>Lịch tự động chạy tiếp theo: 08:00 AM sáng mai.</i>")
+    msg.append("⏰ <i>Lịch tự động chạy tiếp theo: 06:00 AM sáng mai.</i>")
     send_telegram_message("\n".join(msg))
 
 
@@ -201,7 +201,7 @@ class TelegramBotManager:
         try:
             res = subprocess.run(["systemctl", "is-active", "tiktok-streak.timer"], capture_output=True, text=True)
             timer_status = res.stdout.strip()
-            text.append(f"⏰ <b>Systemd Timer:</b> {timer_status.upper()} (Chạy tự động 08:00 AM hàng ngày)")
+            text.append(f"⏰ <b>Systemd Timer:</b> {timer_status.upper()} (Chạy tự động 06:00 AM hàng ngày)")
         except Exception:
             pass
 
