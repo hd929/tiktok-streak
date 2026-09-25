@@ -18,15 +18,16 @@ def get_telegram_config():
     return token, chat_id
 
 
-def send_telegram_message(text, parse_mode="HTML"):
+def send_telegram_message(text, chat_id=None, parse_mode="HTML"):
     """Send a message to Telegram Chat."""
-    token, chat_id = get_telegram_config()
-    if not token or not chat_id:
+    token, env_chat_id = get_telegram_config()
+    target_chat = chat_id or env_chat_id
+    if not token or not target_chat:
         return False
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = {
-        "chat_id": chat_id,
+        "chat_id": target_chat,
         "text": text,
         "parse_mode": parse_mode,
         "disable_web_page_preview": True,
@@ -103,8 +104,9 @@ class TelegramBotManager:
         return str(sender_chat_id) == str(self.chat_id)
 
     def save_chat_id_to_env(self, chat_id):
-        """Save chat_id to .env if not yet set."""
+        """Save chat_id to .env and os.environ."""
         self.chat_id = str(chat_id)
+        os.environ["TELEGRAM_CHAT_ID"] = str(chat_id)
         env_file = Config.BASE_DIR / ".env"
         if not env_file.exists():
             return
@@ -180,6 +182,9 @@ class TelegramBotManager:
         return "\n".join(text)
 
     def handle_command(self, chat_id, text):
+        def reply(msg_text):
+            return send_telegram_message(msg_text, chat_id=chat_id)
+
         cmd_parts = text.strip().split()
         if not cmd_parts:
             return
@@ -187,25 +192,26 @@ class TelegramBotManager:
         cmd = cmd_parts[0].lower().split("@")[0]  # remove @botname if any
         args = cmd_parts[1:]
 
-        if cmd == "/start":
+        if cmd in ["/start", "/help", "/trogiup"]:
             if not self.chat_id:
                 self.save_chat_id_to_env(chat_id)
-            send_telegram_message(
-                "🔥 <b>Chào mừng bạn đến với TikTok Streak Manager!</b>\n\n"
-                "Các lệnh quản lý khả dụng:\n"
-                "• /status - Xem trạng thái gửi streak hôm nay\n"
-                "• /run - Kích hoạt gửi Streak ngay lập tức\n"
-                "• /friends - Xem danh sách bạn bè\n"
-                "• /add <i>&lt;username&gt;</i> - Thêm bạn bè vào danh sách\n"
-                "• /remove <i>&lt;username&gt;</i> - Xóa bạn bè khỏi danh sách\n"
-                "• /help - Xem hướng dẫn"
+            reply(
+                "🔥 <b>TIKTOK STREAK MANAGER - MENU ĐIỀU KHIỂN</b>\n\n"
+                "<b>📋 LỆNH QUẢN LÝ BẠN BÈ (THÊM / SỬA / XÓA):</b>\n"
+                "• <code>/friends</code> (hoặc <code>/ds</code>) : Xem danh sách bạn bè\n"
+                "• <code>/add &lt;username&gt;</code> (hoặc <code>/them</code>) : Thêm bạn mới\n"
+                "• <code>/edit &lt;cu&gt; &lt;moi&gt;</code> (hoặc <code>/sua</code>) : Sửa tên bạn bè\n"
+                "• <code>/remove &lt;username&gt;</code> (hoặc <code>/xoa</code>) : Xóa bạn khỏi danh sách\n\n"
+                "<b>⚡ LỆNH HỆ THỐNG:</b>\n"
+                "• <code>/status</code> : Xem tình trạng gửi streak hôm nay\n"
+                "• <code>/run</code> (hoặc <code>/chay</code>) : Bấm gửi Streak ngay lập tức"
             )
 
-        elif cmd == "/status" or cmd == "/check":
+        elif cmd in ["/status", "/check", "/trangthai"]:
             status_text = self.get_status_text()
-            send_telegram_message(status_text)
+            reply(status_text)
 
-        elif cmd == "/friends":
+        elif cmd in ["/friends", "/ds", "/danhsach"]:
             friends = []
             if Config.FRIENDS_CSV.exists():
                 with open(Config.FRIENDS_CSV, "r", encoding="utf-8") as f:
@@ -214,14 +220,20 @@ class TelegramBotManager:
                         u = r.get("Username", "").strip()
                         if u and not u.startswith("#"):
                             friends.append(u)
-            msg = [f"📋 <b>Danh sách bạn bè ({len(friends)} người):</b>"]
+            msg = [
+                f"📋 <b>Danh sách bạn bè ({len(friends)} người):</b>\n",
+            ]
             for idx, u in enumerate(friends, 1):
-                msg.append(f"{idx}. @{u.lstrip('@')}")
-            send_telegram_message("\n".join(msg))
+                msg.append(f"  {idx}. @{u.lstrip('@')}")
+            msg.append("\n<i>💡 Thao tác nhanh:</i>")
+            msg.append("• <code>/add &lt;user&gt;</code> để thêm")
+            msg.append("• <code>/edit &lt;cũ&gt; &lt;mới&gt;</code> để sửa")
+            msg.append("• <code>/remove &lt;user&gt;</code> để xóa")
+            reply("\n".join(msg))
 
-        elif cmd == "/add":
+        elif cmd in ["/add", "/them"]:
             if not args:
-                send_telegram_message("❌ Vui lòng nhập username: <code>/add ten_nguoi_dung</code>")
+                reply("❌ Vui lòng nhập username cần thêm:\nVí dụ: <code>/add vanhh_1</code>")
                 return
             new_user = args[0].strip().lstrip("@")
             friends = []
@@ -233,7 +245,7 @@ class TelegramBotManager:
                         if u:
                             friends.append(u)
             if new_user in friends:
-                send_telegram_message(f"⚠️ @{new_user} đã có sẵn trong danh sách bạn bè rồi!")
+                reply(f"⚠️ @{new_user} đã có sẵn trong danh sách rồi!")
                 return
             friends.append(new_user)
             with open(Config.FRIENDS_CSV, "w", encoding="utf-8", newline="") as f:
@@ -241,11 +253,39 @@ class TelegramBotManager:
                 writer.writerow(["Username"])
                 for u in sorted(friends):
                     writer.writerow([u])
-            send_telegram_message(f"✅ Đã thêm <b>@{new_user}</b> vào danh sách friends.csv thành công!")
+            reply(f"✅ Đã thêm <b>@{new_user}</b> vào danh sách friends.csv thành công!")
 
-        elif cmd == "/remove":
+        elif cmd in ["/edit", "/sua", "/update"]:
+            if len(args) < 2:
+                reply("❌ Cú pháp: <code>/edit username_cu username_moi</code>\nVí dụ: <code>/edit linh_chi linh_chi.02</code>")
+                return
+            old_user = args[0].strip().lstrip("@")
+            new_user = args[1].strip().lstrip("@")
+            friends = []
+            found = False
+            if Config.FRIENDS_CSV.exists():
+                with open(Config.FRIENDS_CSV, "r", encoding="utf-8") as f:
+                    reader = csv.DictReader(f)
+                    for r in reader:
+                        u = r.get("Username", "").strip().lstrip("@")
+                        if u == old_user:
+                            friends.append(new_user)
+                            found = True
+                        elif u:
+                            friends.append(u)
+            if not found:
+                reply(f"❌ Không tìm thấy @{old_user} trong danh sách bạn bè!")
+                return
+            with open(Config.FRIENDS_CSV, "w", encoding="utf-8", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow(["Username"])
+                for u in sorted(friends):
+                    writer.writerow([u])
+            reply(f"✏️ Đã sửa thành công:\n<b>@{old_user}</b> ➔ <b>@{new_user}</b>")
+
+        elif cmd in ["/remove", "/xoa", "/delete"]:
             if not args:
-                send_telegram_message("❌ Vui lòng nhập username: <code>/remove ten_nguoi_dung</code>")
+                reply("❌ Vui lòng nhập username cần xóa:\nVí dụ: <code>/remove vanhh_1</code>")
                 return
             target_user = args[0].strip().lstrip("@")
             friends = []
@@ -260,21 +300,21 @@ class TelegramBotManager:
                         elif u:
                             friends.append(u)
             if not found:
-                send_telegram_message(f"❌ Không tìm thấy @{target_user} trong danh sách bạn bè!")
+                reply(f"❌ Không tìm thấy @{target_user} trong danh sách bạn bè!")
                 return
             with open(Config.FRIENDS_CSV, "w", encoding="utf-8", newline="") as f:
                 writer = csv.writer(f)
                 writer.writerow(["Username"])
                 for u in sorted(friends):
                     writer.writerow([u])
-            send_telegram_message(f"🗑️ Đã xóa <b>@{target_user}</b> khỏi danh sách friends.csv!")
+            reply(f"🗑️ Đã xóa <b>@{target_user}</b> khỏi danh sách friends.csv!")
 
-        elif cmd == "/run" or cmd == "/send":
+        elif cmd in ["/run", "/send", "/chay"]:
             if self.is_running_streak:
-                send_telegram_message("⚠️ Bot đang trong quá trình gửi Streak, vui lòng đợi lượt hiện tại hoàn tất!")
+                reply("⚠️ Bot đang trong quá trình gửi Streak, vui lòng đợi lượt hiện tại hoàn tất!")
                 return
 
-            send_telegram_message("🚀 <b>Đang kích hoạt bot gửi Streak ngầm...</b>\n<i>Vui lòng đợi 1-3 phút để nhận báo cáo kết quả!</i>")
+            reply("🚀 <b>Đang kích hoạt bot gửi Streak ngầm...</b>\n<i>Vui lòng đợi 1-3 phút để nhận báo cáo kết quả!</i>")
 
             def run_task():
                 self.is_running_streak = True
@@ -285,21 +325,11 @@ class TelegramBotManager:
                     cmd_line = [str(python_bin), str(Config.BASE_DIR / "main.py"), "--headless"]
                     subprocess.run(cmd_line, cwd=str(Config.BASE_DIR), timeout=300)
                 except Exception as e:
-                    send_telegram_message(f"❌ Lỗi khi thực thi lệnh run: {e}")
+                    reply(f"❌ Lỗi khi thực thi lệnh run: {e}")
                 finally:
                     self.is_running_streak = False
 
             threading.Thread(target=run_task, daemon=True).start()
-
-        elif cmd == "/help":
-            send_telegram_message(
-                "📖 <b>HƯỚNG DẪN QUẢN LÝ TIKTOK STREAK:</b>\n\n"
-                "• <code>/status</code>: Kiểm tra ai đã gửi Streak hôm nay, dung lượng đĩa, lịch chạy.\n"
-                "• <code>/run</code>: Kích hoạt gửi Streak ngay tức thì.\n"
-                "• <code>/friends</code>: Xem danh sách bạn bè.\n"
-                "• <code>/add &lt;username&gt;</code>: Thêm một người bạn mới.\n"
-                "• <code>/remove &lt;username&gt;</code>: Xóa một người bạn.\n"
-            )
 
     def start_polling(self):
         """Poll Telegram updates via long polling."""
