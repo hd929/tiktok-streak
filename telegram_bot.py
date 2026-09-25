@@ -1,5 +1,5 @@
 import csv
-import datetime
+from datetime import datetime, timezone, timedelta, date
 import json
 import os
 import subprocess
@@ -9,6 +9,13 @@ from pathlib import Path
 import requests
 
 from config import Config, Logger
+
+VN_TZ = timezone(timedelta(hours=7))
+
+
+def get_vn_now():
+    """Return current datetime in Vietnam timezone (UTC+7)."""
+    return datetime.now(VN_TZ)
 
 
 def get_telegram_config():
@@ -41,13 +48,14 @@ def send_telegram_message(text, chat_id=None, parse_mode="HTML"):
 
 
 def send_streak_report(total, success_count, skipped_count, failed_count, details=None):
-    """Send daily streak completion report to Telegram."""
+    """Send daily streak completion report to Telegram in Vietnam Time."""
     token, chat_id = get_telegram_config()
     if not token or not chat_id:
         return
 
-    today_str = datetime.date.today().strftime("%d/%m/%Y")
-    now_time = datetime.datetime.now().strftime("%H:%M")
+    vn_now = get_vn_now()
+    today_str = vn_now.strftime("%d/%m/%Y")
+    now_time = vn_now.strftime("%H:%M")
 
     # Status icon
     if failed_count == 0:
@@ -123,14 +131,17 @@ class TelegramBotManager:
             Logger.warning(f"Lỗi khi lưu CHAT_ID vào .env: {e}")
 
     def get_status_text(self):
-        today_str = datetime.date.today().strftime("%Y-%m-%d")
+        vn_now = get_vn_now()
+        today_key = vn_now.strftime("%Y-%m-%d")
+        today_display = vn_now.strftime("%d/%m/%Y")
+        now_time = vn_now.strftime("%H:%M")
         history_file = Config.HISTORY_FILE
         today_history = {}
         if history_file.exists():
             try:
                 with open(history_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    today_history = data.get(today_str, {})
+                    today_history = data.get(today_key, {})
             except Exception:
                 pass
 
@@ -148,7 +159,7 @@ class TelegramBotManager:
                 pass
 
         text = [
-            f"📊 <b>TRẠNG THÁI TIKTOK STREAK ({today_str})</b>\n",
+            f"📊 <b>TRẠNG THÁI TIKTOK STREAK ({today_display} - {now_time})</b>\n",
             f"👥 <b>Danh sách bạn bè ({len(friends)}):</b>",
         ]
 
@@ -157,7 +168,22 @@ class TelegramBotManager:
             h = today_history.get(u)
             if h and h.get("status") == "success":
                 sent_count += 1
-                text.append(f"  ✅ @{u} (Đã gửi lúc {h.get('time', 'hôm nay')})")
+                t = h.get('time', '')
+                if t:
+                    try:
+                        parts = t.split(":")
+                        if len(parts) >= 2 and int(parts[0]) < 7:
+                            # Convert legacy UTC time to Vietnam time (+7)
+                            vn_h = (int(parts[0]) + 7) % 24
+                            t_display = f"{vn_h:02d}:{parts[1]}"
+                        else:
+                            t_display = f"{parts[0]}:{parts[1]}"
+                        time_label = f"Đã gửi lúc {t_display}"
+                    except Exception:
+                        time_label = f"Đã gửi lúc {t}"
+                else:
+                    time_label = "Đã gửi"
+                text.append(f"  ✅ @{u} ({time_label})")
             else:
                 text.append(f"  ⏳ @{u} (Chưa gửi)")
 

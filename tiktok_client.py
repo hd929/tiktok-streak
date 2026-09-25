@@ -4,8 +4,15 @@ import os
 import random
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
+
+VN_TZ = timezone(timedelta(hours=7))
+
+
+def get_vn_now():
+    """Return current datetime in Vietnam timezone (UTC+7)."""
+    return datetime.now(VN_TZ)
 
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
@@ -41,7 +48,7 @@ class StreakHistory:
 
     @staticmethod
     def get_today_key():
-        return datetime.now().strftime("%Y-%m-%d")
+        return get_vn_now().strftime("%Y-%m-%d")
 
     def has_sent_today(self, username):
         today = self.get_today_key()
@@ -54,7 +61,7 @@ class StreakHistory:
             self.data[today] = {}
         user_clean = username.lower().lstrip("@")
         self.data[today][user_clean] = {
-            "time": datetime.now().strftime("%H:%M:%S"),
+            "time": get_vn_now().strftime("%H:%M:%S"),
             "message": message,
             "status": status,
         }

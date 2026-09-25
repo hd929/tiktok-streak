@@ -102,7 +102,8 @@ def main():
 
             if ok:
                 success_count += 1
-                now_str = datetime.datetime.now().strftime("%H:%M")
+                vn_tz = datetime.timezone(datetime.timedelta(hours=7))
+                now_str = datetime.datetime.now(vn_tz).strftime("%H:%M")
                 details.append((username, "success", now_str))
             else:
                 failed_count += 1
