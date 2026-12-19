@@ -1,5 +1,7 @@
 import json
+import os
 import socket
+import tempfile
 import time
 from pathlib import Path
 from selenium import webdriver
@@ -154,8 +156,21 @@ def save_cookies(driver, cookies_path=None):
             Logger.warning("Không tìm thấy cookie nào để lưu!")
             return False
 
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cookies, f, indent=2, ensure_ascii=False)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".cookies.", suffix=".tmp", dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(cookies, f, indent=2, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp_path, 0o600)
+            os.replace(tmp_path, path)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
         Logger.success(f"Đã lưu {len(cookies)} cookie vào '{path.name}'")
         return True
     except Exception as e:
@@ -272,6 +287,10 @@ def load_cookies(driver, cookies_path=None, target_domain="https://www.tiktok.co
         if added_count == 0:
             Logger.info("Thử nạp cookie trên domain chính...")
             added_count = _inject(target_domain)
+
+        if added_count == 0:
+            Logger.error("Không nạp được cookie nào vào trình duyệt.")
+            return False
 
         Logger.success(f"Đã nạp thành công {added_count}/{len(cookies_to_add)} cookies vào phiên trình duyệt.")
         # Navigate to inbox

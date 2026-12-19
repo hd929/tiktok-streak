@@ -6,10 +6,10 @@ import sys
 import time
 from pathlib import Path
 
-from config import Config, Logger
+from config import Config, Logger, render_message
 from browser import init_browser, load_cookies, save_cookies
 from tiktok_client import TikTokClient
-from friends_manager import load_friends, save_friends
+from friends_manager import load_friends, save_friends, atomic_write_text
 
 CONFIG_FILE = Config.BASE_DIR / "config.json"
 
@@ -32,36 +32,18 @@ def load_config():
 
 
 def save_config(config):
-    """Lưu cấu hình vào config.json."""
-    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=4, ensure_ascii=False)
+    """Lưu cấu hình vào config.json (ghi atomic)."""
+    atomic_write_text(CONFIG_FILE, json.dumps(config, indent=4, ensure_ascii=False))
 
 
 def render_message_template(template: str, friend: dict = None) -> str:
-    """Thay thế các thẻ template thời gian và thông tin bạn bè."""
-    if not template:
-        return "🔥"
-
-    now = time.localtime()
+    """Thay thế các thẻ template thời gian (giờ VN) và thông tin bạn bè."""
     friend = friend or {}
-    nick = friend.get("nickname") or friend.get("username") or ""
-    uname = friend.get("username") or ""
-
-    tags = {
-        "{time}": time.strftime("%H:%M:%S", now),
-        "{date}": time.strftime("%d/%m/%Y", now),
-        "{datetime}": time.strftime("%H:%M:%S %d/%m/%Y", now),
-        "{hour}": time.strftime("%H", now),
-        "{minute}": time.strftime("%M", now),
-        "{second}": time.strftime("%S", now),
-        "{nickname}": nick,
-        "{username}": "@" + uname.lstrip("@"),
-    }
-
-    result = template
-    for tag, val in tags.items():
-        result = result.replace(tag, str(val))
-    return result
+    return render_message(
+        template,
+        username=friend.get("username") or "",
+        nickname=friend.get("nickname") or friend.get("username") or "",
+    )
 
 
 def login_with_cookies(browser, wait, cookie_file="cookies.json", log_cb=print):
@@ -133,12 +115,11 @@ def send_messages_to_selected(browser, wait, message=None, delay_sec=3, log_cb=p
             save_friends(all_friends)
             continue
 
-        actual_msg = render_message_template(msg_template, friend)
-        log_cb(f"[{idx}/{len(selected_targets)}] 📤 Đang gửi cho {nickname} (@{username}): \"{actual_msg}\"")
+        log_cb(f"[{idx}/{len(selected_targets)}] 📤 Đang gửi cho {nickname} (@{username}): \"{msg_template}\"")
 
         ok = client.send_streak_message(
             username=username,
-            custom_message=actual_msg,
+            custom_message=msg_template,
             force=True
         )
 

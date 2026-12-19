@@ -20,7 +20,10 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 
 from browser import load_cookies, save_cookies
-from config import Config, Logger
+from config import Config, Logger, get_vn_now, render_message
+from friends_manager import atomic_write_text
+
+VN_TZ = timezone(timedelta(hours=7))
 
 
 class StreakHistory:
@@ -41,8 +44,10 @@ class StreakHistory:
 
     def _save(self):
         try:
-            with open(self.file_path, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, indent=2, ensure_ascii=False)
+            atomic_write_text(
+                self.file_path,
+                json.dumps(self.data, indent=2, ensure_ascii=False),
+            )
         except Exception as e:
             Logger.error(f"Không thể lưu streak_history.json: {e}")
 
@@ -317,7 +322,14 @@ class TikTokClient:
         existing_map = {f["username"].lower(): f for f in existing_friends}
 
         found_users = []
+        scanned_usernames = []
+        seen_scanned = set()
+        # If the list is already curated (has disabled entries), don't auto-enable
+        # newly discovered conversations — otherwise one scan could re-select
+        # everyone the user deliberately turned off.
+        default_enabled = all(f.get("enabled", True) for f in existing_friends)
 
+        # Collect first so the sidebar DOM is not re-rendered mid-scan by a save.
         for idx, item in enumerate(items):
             try:
                 self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
@@ -325,24 +337,31 @@ class TikTokClient:
                 self.driver.execute_script("arguments[0].click();", item)
                 time.sleep(1.2)
 
-                username = self.extract_username_from_conversation(item)
+                username = self.extract_username_from_conversation()
                 if not username or username.lower() in found_users:
                     continue
 
                 found_users.append(username.lower())
                 item_text = item.text or ""
 
-                # Check inside chat room for stickers / flames
+                # Check inside chat room for stickers / flames (prefer chat room, not sidebar)
+                chat_room = self.driver.find_elements(
+                    By.CSS_SELECTOR,
+                    'div[class*="DivChatRoom"], div[class*="ChatRoom"], div[class*="MessageList"]',
+                )
                 stickers = self.driver.find_elements(
                     By.XPATH,
                     "//img[contains(@src, 'sticker') or contains(@src, 'emoji') or contains(@alt, 'sticker') or contains(@alt, '🔥') or contains(@class, 'Sticker')]"
                 )
-                body_text = self.driver.find_element(By.TAG_NAME, "body").text
+                if chat_room:
+                    room_text = chat_room[0].text
+                else:
+                    room_text = self.driver.find_element(By.TAG_NAME, "body").text
 
                 is_streak = False
                 if "Bạn đã gửi một nhãn" in item_text or "nhãn dán" in item_text or "sticker" in item_text.lower():
                     is_streak = True
-                elif len(stickers) >= 2 or "🔥" in body_text:
+                elif len(stickers) >= 2 or "🔥" in room_text:
                     is_streak = True
 
                 if streak_only and not is_streak:
@@ -350,13 +369,13 @@ class TikTokClient:
                     continue
 
                 Logger.streak(f"[{idx+1}/{len(items)}] Ghi nhận: @{username}")
-                if username.lower() in existing_map:
-                    existing_map[username.lower()]["enabled"] = True
-                else:
+                scanned_usernames.append(username)
+                if username.lower() not in existing_map and username.lower() not in seen_scanned:
+                    seen_scanned.add(username.lower())
                     new_item = {
                         "username": username,
                         "nickname": username,
-                        "enabled": True,
+                        "enabled": default_enabled,
                         "status": "Chưa gửi"
                     }
                     existing_friends.append(new_item)
@@ -366,9 +385,26 @@ class TikTokClient:
                 continue
 
         self.last_scan_found = list(found_users)
-        save_friends(existing_friends)
-        Logger.success(f"Hoàn tất quét! Đã cập nhật {len(existing_friends)} bạn bè vào hệ thống.")
-        return [f["username"] for f in existing_friends]
+        saved = save_friends(existing_friends)
+        if output_csv:
+            target = Path(output_csv).resolve()
+            if target != Config.FRIENDS_CSV.resolve():
+                rows = ["Username,Nickname,Enabled,Status"]
+                for item in saved:
+                    import csv as _csv
+                    import io as _io
+                    buf = _io.StringIO()
+                    _csv.writer(buf, lineterminator="").writerow([
+                        item["username"], item["nickname"], item["enabled"], item["status"]
+                    ])
+                    rows.append(buf.getvalue())
+                try:
+                    atomic_write_text(target, "\n".join(rows) + "\n")
+                    Logger.info(f"Đã xuất danh sách ra '{target}'")
+                except Exception as e:
+                    Logger.error(f"Không thể ghi file CSV '{target}': {e}")
+        Logger.success(f"Hoàn tất quét! Đã cập nhật {len(saved)} bạn bè vào hệ thống.")
+        return [f["username"] for f in saved]
 
     def human_type(self, element, text, speed=None):
         """Simulate human typing with full support for Unicode emojis (🔥) and DraftJS rich text."""
@@ -400,16 +436,79 @@ class TikTokClient:
         except Exception:
             pass
 
-    def send_streak_message(self, username, custom_message=None, dry_run=False, force=False, _retry=0):
-        """
-        Send a streak message to a specific friend.
-        """
-        user_clean = username.strip().lstrip("@")
+    def _resolve_message(self, user_clean, custom_message=None):
+        """Pick a message from the pool and expand template tags (VN timezone)."""
+        template = Config.get_random_message(custom_message)
+        nickname = user_clean
+        try:
+            from friends_manager import load_friends
+            for f in load_friends():
+                if f["username"].lower() == user_clean.lower():
+                    nickname = f.get("nickname") or user_clean
+                    break
+        except Exception:
+            pass
+        return render_message(template, user_clean, nickname)
 
-        if not force and self.history.has_sent_today(user_clean):
-            Logger.info(f"⏭️ Bỏ qua @{user_clean} (Đã gửi streak hôm nay)")
-            return True
+    def _composer_text(self):
+        """Return the current text inside the chat composer, or None if not found."""
+        try:
+            return self.driver.execute_script("""
+                const el = document.querySelector('.public-DraftEditor-content, div[contenteditable="true"][role="textbox"], [data-e2e="chat-input"]');
+                if (!el) return null;
+                return (el.innerText || el.textContent || '').trim();
+            """)
+        except Exception:
+            return None
 
+    def _chat_contains_message(self, msg):
+        """Best-effort check that the last chat bubble contains the sent text."""
+        try:
+            needle = " ".join(str(msg).split())
+            return bool(self.driver.execute_script("""
+                const needle = arguments[0];
+                const nodes = document.querySelectorAll('[class*="DivMessage"], [class*="ChatMessage"], [class*="MessageContent"], [data-e2e*="message"]');
+                for (const n of nodes) {
+                    const t = (n.innerText || n.textContent || '').replace(/\\s+/g, ' ').trim();
+                    if (t && t.includes(needle)) return true;
+                }
+                return false;
+            """, needle))
+        except Exception:
+            return False
+
+    def _press_enter(self):
+        """Send Enter through CDP raw key events; fall back to send_keys."""
+        try:
+            for event_type in ("rawKeyDown", "keyUp"):
+                self.driver.execute_cdp_cmd("Input.dispatchKeyEvent", {
+                    "type": event_type,
+                    "windowsVirtualKeyCode": 13,
+                    "nativeVirtualKeyCode": 13,
+                    "unmodifiedText": "\r",
+                    "text": "\r",
+                })
+            return
+        except Exception:
+            pass
+        try:
+            body = self.driver.find_element(By.TAG_NAME, "body")
+            body.send_keys(Keys.RETURN)
+        except Exception:
+            pass
+
+    def _click_send_button(self):
+        try:
+            return bool(self.driver.execute_script("""
+                const btn = document.querySelector('[data-e2e="chat-send-button"], button[aria-label="Send"], div[class*="SendButton"]');
+                if (btn) { btn.click(); return true; }
+                return false;
+            """))
+        except Exception:
+            return False
+
+    def _attempt_send(self, user_clean, msg, dry_run=False):
+        """One full attempt: find chat, open it, type, send, verify."""
         self.navigate_to_inbox()
 
         # Reset sidebar scroll to top before searching
@@ -433,7 +532,7 @@ class TikTokClient:
         target_found = False
         target_item = None
 
-        # Optimization: Prioritize sidebar items containing username in text
+        # Prioritize sidebar items containing username in text
         candidate_items = []
         other_items = []
         for it in items:
@@ -461,7 +560,7 @@ class TikTokClient:
             except Exception:
                 continue
 
-        # If not found yet, scroll the sidebar list down to discover older conversations
+        # Scroll the sidebar list down to discover older conversations
         if not target_found:
             for _ in range(4):
                 self.driver.execute_script("""
@@ -490,8 +589,7 @@ class TikTokClient:
             Logger.error(f"❌ Không tìm thấy cuộc trò chuyện của @{user_clean} trong hộp thư!")
             return False
 
-        # 3. Locate chat input element; the composer can lag behind the chat header,
-        # so re-open the matched conversation and retry instead of failing the day.
+        # 3. Locate chat input; composer can lag behind chat header, so re-open and retry
         input_selectors = [
             (By.XPATH, '//div[contains(@class, "public-DraftEditor-content") and @contenteditable="true"]'),
             (By.XPATH, '//div[@contenteditable="true" and @role="textbox"]'),
@@ -521,71 +619,61 @@ class TikTokClient:
             Logger.error(f"❌ Không tìm thấy ô nhập tin nhắn cho @{user_clean}!")
             return False
 
-        # 4. Prepare message text with template tags support
-        msg = Config.get_random_message(custom_message)
-        now = time.localtime()
-        msg = msg.replace("{time}", time.strftime("%H:%M:%S", now))
-        msg = msg.replace("{date}", time.strftime("%d/%m/%Y", now))
-        msg = msg.replace("{datetime}", time.strftime("%H:%M:%S %d/%m/%Y", now))
-        msg = msg.replace("{hour}", time.strftime("%H", now))
-        msg = msg.replace("{minute}", time.strftime("%M", now))
-        msg = msg.replace("{second}", time.strftime("%S", now))
-        msg = msg.replace("{username}", "@" + user_clean)
-        msg = msg.replace("{nickname}", "@" + user_clean)
-
         if dry_run:
             Logger.streak(f"[DRY-RUN] Sẽ gửi tới @{user_clean}: '{msg}' (Không gửi thật)")
             return True
 
-        # 5. Type and send message
-        try:
-            self.human_type(chat_input, msg)
-            time.sleep(0.8)
+        # 4. Type, send, and verify the message actually left the composer
+        self.human_type(chat_input, msg)
+        time.sleep(0.8)
+        self._press_enter()
+        time.sleep(1.2)
 
-            sent = False
-            try:
-                self.driver.execute_cdp_cmd("Input.dispatchKeyEvent", {
-                    "type": "rawKeyDown",
-                    "windowsVirtualKeyCode": 13,
-                    "nativeVirtualKeyCode": 13,
-                    "unmodifiedText": "\r",
-                    "text": "\r"
-                })
-                self.driver.execute_cdp_cmd("Input.dispatchKeyEvent", {
-                    "type": "keyUp",
-                    "windowsVirtualKeyCode": 13,
-                    "nativeVirtualKeyCode": 13,
-                    "unmodifiedText": "\r",
-                    "text": "\r"
-                })
-                sent = True
-            except Exception:
-                pass
+        composer_after = self._composer_text()
+        if composer_after == "" or self._chat_contains_message(msg):
+            sent = True
+        elif composer_after:
+            # Text still sitting in the composer: try the send button, then Enter again
+            if not self._click_send_button():
+                self._press_enter()
+            time.sleep(1.5)
+            composer_after = self._composer_text()
+            sent = (composer_after == "") or self._chat_contains_message(msg)
+        else:
+            # Composer not locatable after send; cannot disprove delivery, stay optimistic
+            sent = True
 
-            if not sent:
-                try:
-                    chat_input.send_keys(Keys.RETURN)
-                except Exception:
-                    pass
+        if not sent:
+            self._debug_screenshot("debug_send_unverified.png")
+            Logger.warning(f"⚠️ Tin nhắn tới @{user_clean} chưa rời ô nhập sau khi gửi.")
+            return False
 
-            # Fallback click JS send button
-            try:
-                time.sleep(0.5)
-                self.driver.execute_script(
-                    "const btn = document.querySelector('[data-e2e=\"chat-send-button\"], button[aria-label=\"Send\"], div[class*=\"SendButton\"]'); if (btn) btn.click();"
-                )
-            except Exception:
-                pass
+        Logger.streak(f"✅ Đã gửi thành công tới @{user_clean}: '{msg}'")
+        self.history.mark_sent_today(user_clean, msg, status="success")
+        return True
 
-            time.sleep(2)
-            Logger.streak(f"✅ Đã gửi thành công tới @{user_clean}: '{msg}'")
-            self.history.mark_sent_today(user_clean, msg, status="success")
+    def send_streak_message(self, username, custom_message=None, dry_run=False, force=False, _retry=0):
+        """Send a streak message with full-flow retries and delivery verification."""
+        user_clean = username.strip().lstrip("@")
+
+        if not force and self.history.has_sent_today(user_clean):
+            Logger.info(f"⏭️ Bỏ qua @{user_clean} (Đã gửi streak hôm nay)")
             return True
 
-        except Exception as e:
-            Logger.error(f"❌ Lỗi khi gửi tin nhắn cho @{user_clean}: {e}")
-            if _retry < Config.MAX_RETRIES:
-                Logger.info(f"🔄 Thử lại lần {_retry + 1}/{Config.MAX_RETRIES} cho @{user_clean}...")
+        msg = self._resolve_message(user_clean, custom_message)
+
+        attempts = max(1, Config.MAX_RETRIES + 1)
+        for attempt in range(attempts):
+            if attempt:
+                Logger.info(f"🔄 Thử lại lần {attempt}/{Config.MAX_RETRIES} cho @{user_clean}...")
                 time.sleep(2)
-                return self.send_streak_message(username, custom_message, dry_run, force, _retry + 1)
-            return False
+            try:
+                if self._attempt_send(user_clean, msg, dry_run=dry_run):
+                    return True
+            except Exception as e:
+                Logger.error(f"❌ Lỗi khi gửi tin nhắn cho @{user_clean}: {e}")
+                try:
+                    self._debug_screenshot("debug_send_error.png")
+                except Exception:
+                    pass
+        return False

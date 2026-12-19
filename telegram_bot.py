@@ -1,4 +1,6 @@
 import csv
+import html
+import re
 from datetime import datetime, timezone, timedelta, date
 import json
 import os
@@ -14,6 +16,11 @@ from config import Config, Logger
 import friends_manager
 
 VN_TZ = timezone(timedelta(hours=7))
+
+
+def _e(value):
+    """Escape dynamic text for Telegram HTML parse mode."""
+    return html.escape(str(value or ""), quote=False)
 
 
 def get_vn_now():
@@ -108,7 +115,7 @@ def send_streak_report(total, success_count, skipped_count, failed_count, detail
         for u, st, t in details:
             icon = "✅" if st == "success" else ("⏭️" if st == "skipped" else "❌")
             time_str = f"({t})" if t else ""
-            msg.append(f" {icon} @{u} {time_str}")
+            msg.append(f" {icon} @{_e(u)} {time_str}")
 
     # Check disk space (works on both Windows and Linux)
     try:
@@ -119,7 +126,7 @@ def send_streak_report(total, success_count, skipped_count, failed_count, detail
     except Exception:
         pass
 
-    msg.append("⏰ <i>Lịch tự động chạy tiếp theo: 06:00 AM sáng mai.</i>")
+    msg.append(f"⏰ <i>Lịch tự động chạy tiếp theo: {_e(os.getenv('DAILY_TIME', '06:00'))} hằng ngày.</i>")
     send_telegram_message("\n".join(msg))
 
 
@@ -131,6 +138,7 @@ class TelegramBotManager:
         self.last_update_id = 0
         self.is_running_streak = False
         self.login_running = False
+        self._streak_proc = None
         self.stop_event = threading.Event()
         self._code_event = threading.Event()
         self._code_value = None
@@ -196,15 +204,16 @@ class TelegramBotManager:
         sent_count = 0
         for item in friends:
             u = item["username"]
-            h = today_history.get(u)
+            h = today_history.get(u.lower().lstrip("@"))
             enabled_badge = "" if item.get("enabled", True) else " (Đang tắt)"
             if h and h.get("status") == "success":
-                sent_count += 1
+                if item.get("enabled", True):
+                    sent_count += 1
                 t = h.get('time', '')
                 time_label = f"Đã gửi lúc {t}" if t else "Đã gửi"
-                text.append(f"  ✅ @{u}{enabled_badge} ({time_label})")
+                text.append(f"  ✅ @{_e(u)}{enabled_badge} ({time_label})")
             else:
-                text.append(f"  ⏳ @{u}{enabled_badge} (Chưa gửi)")
+                text.append(f"  ⏳ @{_e(u)}{enabled_badge} (Chưa gửi)")
 
         active_count = len([f for f in friends if f.get("enabled", True)])
         text.append(f"\n<b>Tiến độ:</b> {sent_count}/{active_count} bạn bè đang bật")
@@ -233,7 +242,8 @@ class TelegramBotManager:
             res = subprocess.run(["systemctl", "is-active", "tiktok-streak.timer"], capture_output=True, text=True)
             timer_status = res.stdout.strip()
             if timer_status:
-                text.append(f"⏰ <b>Systemd Timer:</b> {timer_status.upper()} (Chạy tự động 06:00 AM hàng ngày)")
+                daily_time = os.getenv("DAILY_TIME", "06:00")
+                text.append(f"⏰ <b>Systemd Timer:</b> {timer_status.upper()} (Chạy tự động {_e(daily_time)} hằng ngày)")
         except Exception:
             pass
 
@@ -257,7 +267,6 @@ class TelegramBotManager:
         # Nếu đang chờ chọn phương thức xác minh: nhận số thứ tự / tên phương thức
         if self._awaiting_method and text.strip() and not text.strip().startswith("/"):
             raw = text.strip()
-            import re
             n = len(self._method_labels or [])
             idx = None
             m = re.fullmatch(r"(\d{1,2})", raw)
@@ -273,7 +282,7 @@ class TelegramBotManager:
                 self._method_value = idx
                 self._method_event.set()
                 self._awaiting_method = False
-                reply(f"✅ Đã chọn: <b>{self._method_labels[idx][:60]}</b>")
+                reply(f"✅ Đã chọn: <b>{_e(self._method_labels[idx][:60])}</b>")
             else:
                 reply(
                     "⚠️ Mình chưa hiểu lựa chọn này.\n"
@@ -283,7 +292,6 @@ class TelegramBotManager:
 
         # Nếu đang chờ mã xác minh 2 bước: nhận dãy số thay vì coi là lệnh
         if self._awaiting_code and text.strip():
-            import re
             m = re.fullmatch(r"(\d[\d\s-]{2,10}\d)", text.strip())
             if m:
                 self._code_value = "".join(ch for ch in text if ch.isdigit())
@@ -308,6 +316,7 @@ class TelegramBotManager:
                 "• <code>/friends</code> (hoặc <code>/ds</code>) : Xem danh sách bạn bè\n"
                 "• <code>/add &lt;username&gt;</code> (hoặc <code>/them</code>) : Thêm bạn mới\n"
                 "• <code>/edit &lt;cu&gt; &lt;moi&gt;</code> (hoặc <code>/sua</code>) : Sửa tên bạn bè\n"
+                "• <code>/toggle &lt;username&gt;</code> : Bật/tắt gửi cho một bạn\n"
                 "• <code>/remove &lt;username&gt;</code> (hoặc <code>/xoa</code>) : Xóa bạn khỏi danh sách"
             )
 
@@ -327,6 +336,12 @@ class TelegramBotManager:
 
         elif cmd in ["/stop", "/dung", "/huy"]:
             self.stop_event.set()
+            proc = self._streak_proc
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
             reply("🛑 Đã gửi tín hiệu dừng tác vụ đang chạy.")
 
         elif cmd in ["/status", "/check", "/trangthai"]:
@@ -341,7 +356,7 @@ class TelegramBotManager:
             for idx, item in enumerate(friends, 1):
                 u = item["username"]
                 nick = item.get("nickname", u)
-                display = f"@{u}" if nick == u else f"{nick} (@{u})"
+                display = f"@{_e(u)}" if nick == u else f"{_e(nick)} (@{_e(u)})"
                 status = "🟢" if item.get("enabled", True) else "🔴 (Tắt)"
                 msg.append(f"  {idx}. {status} {display}")
             msg.append("\n<i>💡 Thao tác nhanh:</i>")
@@ -358,9 +373,9 @@ class TelegramBotManager:
             nickname = args[1].strip() if len(args) > 1 else None
             ok, message = friends_manager.add_friend(new_user, nickname)
             if ok:
-                reply(f"✅ {message} thành công (đồng bộ cả .json và .csv)!")
+                reply(f"✅ {_e(message)} thành công (đồng bộ cả .json và .csv)!")
             else:
-                reply(f"⚠️ {message}!")
+                reply(f"⚠️ {_e(message)}!")
 
         elif cmd in ["/edit", "/sua", "/update"]:
             if len(args) < 2:
@@ -371,9 +386,16 @@ class TelegramBotManager:
             new_nick = args[2].strip() if len(args) > 2 else None
             ok, message = friends_manager.update_friend(old_user, new_user, new_nick)
             if ok:
-                reply(f"✏️ {message} thành công!")
+                reply(f"✏️ {_e(message)} thành công!")
             else:
-                reply(f"❌ {message}!")
+                reply(f"❌ {_e(message)}!")
+
+        elif cmd in ["/toggle", "/bat", "/tat"]:
+            if not args:
+                reply("❌ Vui lòng nhập username cần bật/tắt:\nVí dụ: <code>/toggle vanhh_1</code>")
+                return
+            ok, message, _ = friends_manager.toggle_friend(args[0])
+            reply(("✅ " if ok else "❌ ") + _e(message))
 
         elif cmd in ["/remove", "/xoa", "/delete"]:
             if not args:
@@ -382,26 +404,34 @@ class TelegramBotManager:
             target_user = args[0].strip()
             ok, message = friends_manager.remove_friend(target_user)
             if ok:
-                reply(f"🗑️ {message}!")
+                reply(f"🗑️ {_e(message)}!")
             else:
-                reply(f"❌ {message}!")
+                reply(f"❌ {_e(message)}!")
 
         elif cmd in ["/run", "/send", "/chay"]:
             if self.is_busy():
                 reply("⚠️ Bot đang bận tác vụ khác (gửi streak hoặc đăng nhập). Đợi xong nhé!")
                 return
 
+            self.is_running_streak = True
             self.stop_event.clear()
             reply("🚀 <b>Đang kích hoạt bot gửi Streak ngầm...</b>\n<i>Vui lòng đợi 1-3 phút để nhận báo cáo kết quả!</i>")
 
             def run_task():
-                self.is_running_streak = True
                 try:
                     cmd_line = [sys.executable, str(Config.BASE_DIR / "main.py"), "--headless"]
-                    subprocess.run(cmd_line, cwd=str(Config.BASE_DIR), timeout=300)
+                    self._streak_proc = subprocess.Popen(cmd_line, cwd=str(Config.BASE_DIR))
+                    self._streak_proc.wait(timeout=1800)
+                except subprocess.TimeoutExpired:
+                    try:
+                        self._streak_proc.kill()
+                    except Exception:
+                        pass
+                    reply("⏱️ Tác vụ gửi streak quá 30 phút, đã dừng.")
                 except Exception as e:
                     reply(f"❌ Lỗi khi thực thi lệnh run: {e}")
                 finally:
+                    self._streak_proc = None
                     self.is_running_streak = False
 
             threading.Thread(target=run_task, daemon=True).start()
@@ -410,10 +440,10 @@ class TelegramBotManager:
             if self.is_busy():
                 reply("⚠️ Bot đang bận tác vụ khác, đợi xong nhé!")
                 return
+            self.is_running_streak = True
             reply("🔎 Đang quét danh sách bạn bè từ hộp thư TikTok...")
 
             def scan_task():
-                self.is_running_streak = True
                 try:
                     cmd_line = [sys.executable, str(Config.BASE_DIR / "scan_friends.py"), "--headless"]
                     res = subprocess.run(
@@ -421,9 +451,9 @@ class TelegramBotManager:
                         capture_output=True, text=True,
                     )
                     tail = (res.stdout or res.stderr or "").strip().splitlines()[-3:]
-                    reply("✅ Quét xong.\n<pre>" + "\n".join(tail)[-1500:] + "</pre>")
+                    reply("✅ Quét xong.\n<pre>" + _e("\n".join(tail)[-1500:]) + "</pre>")
                 except Exception as e:
-                    reply(f"❌ Lỗi khi quét bạn bè: {e}")
+                    reply(f"❌ Lỗi khi quét bạn bè: {_e(e)}")
                 finally:
                     self.is_running_streak = False
 
@@ -439,11 +469,11 @@ class TelegramBotManager:
         lines = ["🔐 <b>Chọn phương thức xác minh</b>",
                  "TikTok đưa ra các lựa chọn sau:", ""]
         for i, label in enumerate(self._method_labels, 1):
-            lines.append(f"{i}. {label}")
+            lines.append(f"{i}. {_e(label)}")
         lines += ["",
                   "Gõ <b>số thứ tự</b> vào chat này (ví dụ <code>2</code>).",
                   "<i>Không trả lời trong 5 phút, bot sẽ tự chọn.</i>"]
-        send_telegram_message("\n".join(lines))
+        send_telegram_message("\n".join(lines), chat_id=self.chat_id)
 
         got = self._method_event.wait(timeout)
         self._awaiting_method = False
@@ -459,7 +489,8 @@ class TelegramBotManager:
         send_telegram_message(
             "🔢 <b>Nhập mã xác minh 2 bước</b>\n"
             "Gõ mã (4-8 số) vào chat này — mình sẽ tự điền vào trình duyệt.\n"
-            "<i>Có 4 phút để nhập.</i>"
+            "<i>Có 4 phút để nhập.</i>",
+            chat_id=self.chat_id,
         )
         got = self._code_event.wait(timeout)
         self._awaiting_code = False
@@ -510,7 +541,10 @@ class TelegramBotManager:
             {"command": "stop", "description": "Dừng tác vụ đang chạy"},
             {"command": "friends", "description": "Danh sách bạn bè"},
             {"command": "add", "description": "Thêm bạn: /add username"},
+            {"command": "edit", "description": "Sửa bạn: /edit cũ mới"},
+            {"command": "toggle", "description": "Bật/tắt bạn: /toggle username"},
             {"command": "remove", "description": "Xoá bạn: /remove username"},
+            {"command": "scan", "description": "Quét lại bạn bè từ TikTok"},
             {"command": "help", "description": "Hướng dẫn sử dụng"},
         ]
         try:

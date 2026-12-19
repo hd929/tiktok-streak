@@ -21,6 +21,7 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+from config import Config
 from dashboard_utils import (
     load_config,
     save_config,
@@ -32,10 +33,12 @@ from dashboard_utils import (
     scan_friends,
     send_messages_to_selected
 )
+from friends_manager import add_friend as add_friend_validated, toggle_friend
 
 # ----------------- BIẾN TOÀN CỤC & NHẬT KÝ -----------------
 LOG_BUFFER = []
 LOG_LOCK = threading.Lock()
+TASK_LOCK = threading.Lock()
 CURRENT_TASK = {"name": "", "is_running": False}
 STOP_EVENT = threading.Event()
 TASK_THREAD = None
@@ -67,26 +70,27 @@ def clear_logs():
 
 def run_background_task(task_name, target_func):
     global TASK_THREAD
-    if CURRENT_TASK["is_running"]:
-        return False, "Đang có tác vụ khác đang chạy!"
+    with TASK_LOCK:
+        if CURRENT_TASK["is_running"]:
+            return False, "Đang có tác vụ khác đang chạy!"
 
-    STOP_EVENT.clear()
-    CURRENT_TASK["name"] = task_name
-    CURRENT_TASK["is_running"] = True
+        STOP_EVENT.clear()
+        CURRENT_TASK["name"] = task_name
+        CURRENT_TASK["is_running"] = True
 
-    def wrapper():
-        try:
-            target_func()
-        except Exception as e:
-            add_log(f"[Lỗi]: {e}")
-        finally:
-            CURRENT_TASK["name"] = ""
-            CURRENT_TASK["is_running"] = False
-            add_log(f"[Hoàn thành] Tác vụ '{task_name}' đã kết thúc.")
+        def wrapper():
+            try:
+                target_func()
+            except Exception as e:
+                add_log(f"[Lỗi]: {e}")
+            finally:
+                CURRENT_TASK["name"] = ""
+                CURRENT_TASK["is_running"] = False
+                add_log(f"[Hoàn thành] Tác vụ '{task_name}' đã kết thúc.")
 
-    TASK_THREAD = threading.Thread(target=wrapper, daemon=True)
-    TASK_THREAD.start()
-    return True, "Đã khởi chạy tác vụ."
+        TASK_THREAD = threading.Thread(target=wrapper, daemon=True)
+        TASK_THREAD.start()
+        return True, "Đã khởi chạy tác vụ."
 
 
 def task_scan_friends():
@@ -154,7 +158,7 @@ def task_login_and_save_cookies():
 
         if logged_in:
             time.sleep(2)
-            save_cookies(browser, "cookies.json")
+            save_cookies(browser, Config.COOKIES_FILE)
             add_log("[Thành công] Đã lưu cookies vào file 'cookies.json'!")
         else:
             add_log("[Thông báo] Quá trình đăng nhập đã dừng hoặc chưa hoàn tất.")
@@ -174,12 +178,14 @@ def reset_all_data():
     save_friends([])
 
     # 2. Xóa cookies
-    if os.path.exists("cookies.json"):
+    try:
+        if Config.COOKIES_FILE.exists():
+            Config.COOKIES_FILE.unlink()
+    except Exception:
         try:
-            os.remove("cookies.json")
+            Config.COOKIES_FILE.write_text("[]", encoding="utf-8")
         except Exception:
-            with open("cookies.json", "w", encoding="utf-8") as f:
-                f.write("[]")
+            pass
 
     # 3. Đưa cấu hình về mặc định
     default_cfg = {
@@ -210,11 +216,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def read_json_body(self):
-        content_length = int(self.headers.get("Content-Length", 0))
-        if content_length > 0:
-            raw = self.rfile.read(content_length).decode("utf-8")
-            return json.loads(raw)
-        return {}
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            raise ValueError("Content-Length không hợp lệ")
+        if length <= 0:
+            return {}
+        if length > 1_000_000:
+            raise ValueError("Body quá lớn")
+        raw = self.rfile.read(length).decode("utf-8")
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("Body phải là JSON object")
+        return data
+
+    def send_bad_request(self, message):
+        self.send_json({"success": False, "error": message}, 400)
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -236,11 +253,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         # API: Status
         if path == "/api/status":
-            has_cookies = os.path.exists("cookies.json") and os.path.getsize("cookies.json") > 50
+            cookies_file = Config.COOKIES_FILE
+            has_cookies = cookies_file.exists() and cookies_file.stat().st_size > 50
             cookies_count = 0
             if has_cookies:
                 try:
-                    with open("cookies.json", "r", encoding="utf-8") as f:
+                    with open(cookies_file, "r", encoding="utf-8") as f:
                         cookies_count = len(json.load(f))
                 except Exception:
                     pass
@@ -277,11 +295,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        try:
+            self._handle_post(path)
+        except json.JSONDecodeError:
+            self.send_bad_request("JSON không hợp lệ")
+        except ValueError as e:
+            self.send_bad_request(str(e))
+        except Exception as e:
+            add_log(f"[Lỗi HTTP] {self.command} {path}: {e}")
+            self.send_json({"success": False, "error": "Lỗi xử lý yêu cầu"}, 500)
+
+    def _handle_post(self, path):
         # API: Save Config
         if path == "/api/config":
             data = self.read_json_body()
             cfg = load_config()
-            cfg.update(data)
+            if "message" in data:
+                msg = str(data["message"] or "").strip()
+                if not msg:
+                    raise ValueError("Nội dung tin nhắn không được để trống")
+                cfg["message"] = msg[:500]
+            if "delay_seconds" in data:
+                try:
+                    delay = int(float(data["delay_seconds"]))
+                except (TypeError, ValueError):
+                    raise ValueError("Giãn cách phải là số")
+                cfg["delay_seconds"] = max(1, min(600, delay))
+            if "headless" in data:
+                cfg["headless"] = bool(data["headless"])
             save_config(cfg)
             add_log("[Cấu hình] Đã cập nhật cài đặt.")
             self.send_json({"success": True})
@@ -290,14 +331,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # API: Toggle Friend Enabled
         if path == "/api/friends/toggle":
             data = self.read_json_body()
-            username = data.get("username", "").lower()
-            friends = load_friends()
-            for f in friends:
-                if f.get("username", "").lower() == username:
-                    f["enabled"] = not f.get("enabled", True)
-                    break
-            save_friends(friends)
-            self.send_json({"success": True})
+            username = str(data.get("username", "")).strip().lstrip("@").lower()
+            if not username:
+                raise ValueError("Thiếu username")
+            ok, message, _ = toggle_friend(username)
+            self.send_json({"success": ok, "error": None if ok else message})
             return
 
         # API: Select All / Deselect All
@@ -315,22 +353,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # API: Add Friend
         if path == "/api/friends/add":
             data = self.read_json_body()
-            u = data.get("username", "").strip().replace("@", "")
-            nick = data.get("nickname", "").strip() or u
+            u = str(data.get("username", "")).strip().lstrip("@")
+            nick = str(data.get("nickname", "")).strip() or u
             if not u:
-                self.send_json({"success": False, "error": "Username không hợp lệ"}, 400)
+                self.send_bad_request("Username không hợp lệ")
                 return
-            friends = load_friends()
-            if any(f.get("username", "").lower() == u.lower() for f in friends):
-                self.send_json({"success": False, "error": "Bạn bè này đã có trong danh sách"}, 400)
+            ok, message = add_friend_validated(u, nick)
+            if not ok:
+                self.send_bad_request(message)
                 return
-            friends.append({
-                "username": u,
-                "nickname": nick,
-                "enabled": True,
-                "status": "Chưa gửi"
-            })
-            save_friends(friends)
             add_log(f"Đã thêm bạn bè thủ công: {nick} (@{u})")
             self.send_json({"success": True})
             return
@@ -338,11 +369,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # API: Delete Friend
         if path == "/api/friends/delete":
             data = self.read_json_body()
-            username = data.get("username", "").lower()
+            username = str(data.get("username", "")).strip().lstrip("@").lower()
+            if not username:
+                raise ValueError("Thiếu username")
             friends = load_friends()
             friends = [f for f in friends if f.get("username", "").lower() != username]
             save_friends(friends)
             add_log(f"Đã xóa bạn bè: @{username}")
+            self.send_json({"success": True})
+            return
+
+        # API: Clear Logs
+        if path == "/api/logs/clear":
+            clear_logs()
             self.send_json({"success": True})
             return
 

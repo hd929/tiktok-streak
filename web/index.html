@@ -767,6 +767,16 @@
       fetchLogs();
       setInterval(pollUpdates, 1500);
       setInterval(updateMessagePreview, 1000);
+
+      const tbody = document.getElementById("friendsTableBody");
+      tbody.addEventListener("change", (e) => {
+        const cb = e.target.closest('input[type="checkbox"][data-username]');
+        if (cb) toggleFriend(cb.dataset.username);
+      });
+      tbody.addEventListener("click", (e) => {
+        const btn = e.target.closest('button[data-action="delete"]');
+        if (btn) deleteFriend(btn.dataset.username);
+      });
     });
 
     async function pollUpdates() {
@@ -878,7 +888,7 @@
       previewEl.textContent = rendered;
     }
 
-    async function saveConfig() {
+    async function saveConfig(silent = false) {
       const msg = document.getElementById("cfgMessage").value.trim() || "Streak";
       const delay = parseInt(document.getElementById("cfgDelay").value) || 3;
       const headless = document.getElementById("cfgHeadless").checked;
@@ -890,11 +900,15 @@
           body: JSON.stringify({ message: msg, delay_seconds: delay, headless: headless })
         });
         const data = await res.json();
-        if (data.success) {
-          alert("Đã lưu cấu hình thành công!");
+        if (!data.success) {
+          if (!silent) alert(data.error || "Không thể lưu cấu hình");
+          return false;
         }
+        if (!silent) alert("Đã lưu cấu hình thành công!");
+        return true;
       } catch (e) {
-        alert("Lỗi khi lưu cấu hình: " + e);
+        if (!silent) alert("Lỗi khi lưu cấu hình: " + e);
+        return false;
       }
     }
 
@@ -946,7 +960,7 @@
 
         tr.innerHTML = `
           <td class="cell-center">
-            <input type="checkbox" ${isEnabled ? "checked" : ""} onchange="toggleFriend('${u}')">
+            <input type="checkbox" ${isEnabled ? "checked" : ""} data-username="${escapeHtml(u)}">
           </td>
           <td>
             <strong>${escapeHtml(nick)}</strong>
@@ -963,7 +977,7 @@
             </span>
           </td>
           <td class="cell-center">
-            <button class="btn btn-outline-danger btn-sm" title="Xóa bạn này" onclick="deleteFriend('${u}')">
+            <button class="btn btn-outline-danger btn-sm" title="Xóa bạn này" data-action="delete" data-username="${escapeHtml(u)}">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/></svg>
             </button>
           </td>
@@ -1042,11 +1056,16 @@
         return;
       }
       try {
-        await fetch("/api/friends/add", {
+        const res = await fetch("/api/friends/add", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username: u, nickname: nick })
         });
+        const data = await res.json();
+        if (!data.success) {
+          alert(data.error || "Không thể thêm bạn bè");
+          return;
+        }
         closeAddModal();
         await fetchFriends();
       } catch (e) {
@@ -1069,7 +1088,8 @@
 
     async function startSending() {
       if (isTaskRunning) return;
-      saveConfig(); // auto save latest config
+      const saved = await saveConfig(true); // auto save latest config, wait before sending
+      if (!saved) return;
       try {
         const res = await fetch("/api/send", { method: "POST" });
         const data = await res.json();
@@ -1167,7 +1187,12 @@
 
     function escapeHtml(str) {
       if (!str) return "";
-      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
   </script>
 </body>

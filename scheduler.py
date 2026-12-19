@@ -2,15 +2,12 @@ import argparse
 import subprocess
 import sys
 import time
-from datetime import datetime
-from pathlib import Path
-
-from config import Config, Logger
+from config import Config, Logger, get_vn_now
 
 
 def run_streak_job(headless=True):
     """Execute main.py job."""
-    Logger.info(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Đang kích hoạt tiến trình gửi Streak...")
+    Logger.info(f"[{get_vn_now().strftime('%Y-%m-%d %H:%M:%S')}] Đang kích hoạt tiến trình gửi Streak...")
     cmd = [sys.executable, str(Config.BASE_DIR / "main.py")]
     if headless:
         cmd.append("--headless")
@@ -40,11 +37,11 @@ def main():
 
     Logger.info(f"Đang chờ đến {args.time} mỗi ngày để chạy...")
 
-    last_run_date = datetime.now().strftime("%Y-%m-%d") if args.run_now else None
+    last_run_date = get_vn_now().strftime("%Y-%m-%d") if args.run_now else None
 
     while True:
         try:
-            now = datetime.now()
+            now = get_vn_now()
             current_date = now.strftime("%Y-%m-%d")
 
             target_h, target_m = map(int, args.time.split(":"))

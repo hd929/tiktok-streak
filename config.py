@@ -1,7 +1,38 @@
 import os
-import sys
 import random
+import sys
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
+
+VN_TZ = timezone(timedelta(hours=7))
+
+
+def get_vn_now():
+    """Return current datetime in Vietnam timezone (UTC+7)."""
+    return datetime.now(VN_TZ)
+
+
+def render_message(template, username="", nickname=""):
+    """Expand {time}/{date}/... tags using Vietnam local time (UTC+7)."""
+    if not template:
+        return "🔥"
+    now = get_vn_now()
+    uname = str(username or "").strip().lstrip("@")
+    nick = str(nickname or "").strip() or uname
+    tags = {
+        "{time}": now.strftime("%H:%M:%S"),
+        "{date}": now.strftime("%d/%m/%Y"),
+        "{datetime}": now.strftime("%H:%M:%S %d/%m/%Y"),
+        "{hour}": now.strftime("%H"),
+        "{minute}": now.strftime("%M"),
+        "{second}": now.strftime("%S"),
+        "{nickname}": nick,
+        "{username}": "@" + uname if uname else "",
+    }
+    result = str(template)
+    for tag, val in tags.items():
+        result = result.replace(tag, val)
+    return result
 
 # Ensure UTF-8 stdout/stderr on Windows
 if sys.platform == "win32":

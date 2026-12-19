@@ -1,14 +1,47 @@
 import argparse
 import csv
-import datetime
-import sys
+import json
 import time
 from pathlib import Path
 
 from browser import init_browser
-from config import Config, Logger
-from friends_manager import get_active_usernames, load_friends
+from config import Config, Logger, get_vn_now
+from friends_manager import get_active_usernames
 from tiktok_client import TikTokClient
+
+
+def load_targets_from_file(custom_path):
+    """Load usernames from a CSV (Username[/Enabled]) or JSON friend list."""
+    path = Path(custom_path)
+    targets = []
+    if path.suffix.lower() == ".json":
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            data = data.get("friends") or data.get("targets") or []
+        for item in data if isinstance(data, list) else []:
+            if isinstance(item, str):
+                u, enabled = item, True
+            elif isinstance(item, dict):
+                u = str(item.get("username", ""))
+                enabled = bool(item.get("enabled", True))
+            else:
+                continue
+            u = u.strip().lstrip("@")
+            if u and enabled:
+                targets.append(u)
+        return targets
+
+    with open(path, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            u = (row.get("Username") or "").strip().lstrip("@")
+            if not u or u.startswith("#"):
+                continue
+            enabled_val = str(row.get("Enabled", "True")).strip().lower()
+            if enabled_val in ("false", "0", "no", "off"):
+                continue
+            targets.append(u)
+    return targets
 
 
 def parse_args():
@@ -42,12 +75,7 @@ def main():
             return
         targets = []
         try:
-            with open(custom_path, "r", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    u = row.get("Username", "").strip().lstrip("@")
-                    if u and not u.startswith("#"):
-                        targets.append(u)
+            targets = load_targets_from_file(custom_path)
         except Exception as e:
             Logger.error(f"Lỗi khi đọc file '{args.file}': {e}")
             return
@@ -108,8 +136,7 @@ def main():
 
             if ok:
                 success_count += 1
-                vn_tz = datetime.timezone(datetime.timedelta(hours=7))
-                now_str = datetime.datetime.now(vn_tz).strftime("%H:%M")
+                now_str = get_vn_now().strftime("%H:%M")
                 details.append((username, "success", now_str))
             else:
                 failed_count += 1

@@ -41,8 +41,18 @@ tiktok-streak/
 ├── requirements.txt    # Danh sách thư viện phụ thuộc
 ├── .env.example        # Mẫu file cấu hình môi trường
 ├── friends.example.csv # Mẫu danh sách bạn bè (copy thành friends.csv)
+├── tests/
+│   └── test_core.py    # Unit test cho template, bạn bè, lịch sử, cookie, quét
 └── README.md           # Tài liệu hướng dẫn
 ```
+
+## ✅ Kiểm thử
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Test không cần mở trình duyệt, không sửa dữ liệu thật (dùng thư mục tạm).
 
 > ⚠️ Các file `cookies.json`, `.env`, `config.json`, `friends.csv`, `friends.json`, `streak_history.json`, `chrome_profile/` và ảnh debug chứa dữ liệu cá nhân/phiên đăng nhập — **đã nằm trong `.gitignore`, tuyệt đối không commit lên GitHub.**
 
