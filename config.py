@@ -87,6 +87,9 @@ class Config:
     FRIENDS_CSV = BASE_DIR / os.getenv("FRIENDS_CSV", "friends.csv")
     HISTORY_FILE = BASE_DIR / os.getenv("HISTORY_FILE", "streak_history.json")
 
+    # Proxy configuration (e.g. socks5://127.0.0.1:40000 or http://user:pass@host:port)
+    PROXY_SERVER = os.getenv("PROXY_SERVER", "").strip()
+
     # Credentials & Manual Session/Cookie
     TIKTOK_SESSION_ID = os.getenv("TIKTOK_SESSION_ID", "").strip()
     TIKTOK_COOKIE_RAW = os.getenv("TIKTOK_COOKIE_RAW", "").strip()
@@ -105,6 +108,23 @@ class Config:
     MAX_RETRIES = int(os.getenv("MAX_RETRIES", "3"))
     DRY_RUN = os.getenv("DRY_RUN", "false").lower() in ("true", "1", "yes")
     LANGUAGE = os.getenv("LANGUAGE", "vi")
+
+    # Load overrides from config.json if present
+    json_config_path = BASE_DIR / "config.json"
+    if json_config_path.exists():
+        try:
+            import json
+            with open(json_config_path, "r", encoding="utf-8") as _f:
+                _dash_cfg = json.load(_f)
+                if "message" in _dash_cfg and _dash_cfg["message"]:
+                    RAW_MESSAGE = _dash_cfg["message"]
+                if "delay_seconds" in _dash_cfg:
+                    DELAY_MIN = float(_dash_cfg["delay_seconds"])
+                    DELAY_MAX = DELAY_MIN + 2.0
+                if "headless" in _dash_cfg:
+                    HEADLESS = bool(_dash_cfg["headless"])
+        except Exception:
+            pass
 
     @classmethod
     def get_random_message(cls, custom_text=None):

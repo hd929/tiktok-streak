@@ -13,7 +13,10 @@ Một bộ công cụ tự động hóa gửi tin nhắn duy trì chuỗi Streak
 - 🔀 **Spin Message / Random Message Pool**: Tự động chọn ngẫu nhiên từ danh sách các mẫu tin nhắn (`🔥|Streak hôm nay nha 🔥|🔥✨`).
 - 📝 **Tránh gửi lặp trong ngày (`streak_history.json`)**: Ghi nhớ lịch sử gửi theo ngày `YYYY-MM-DD`, tránh spam trùng bạn bè nếu script chạy nhiều lần.
 - 👥 **Tự động quét danh sách bạn bè (`scan_friends.py`)**: Quét hộp thư và xuất ra file `friends.csv` tiện lợi.
-- ⏰ **Bộ lập lịch tích hợp (`scheduler.py`)**: Tự động kích hoạt gửi streak vào giờ cố định mỗi ngày (ví dụ 08:00 sáng).
+- 🖥️ **Web Dashboard cục bộ (`app.py`)**: Giao diện quản lý bạn bè, cấu hình, gửi thử, theo dõi log và trạng thái ngay trên trình duyệt (localhost).
+- 🤖 **Telegram Bot (`telegram_bot.py`)**: Xem bạn bè, bật/tắt từng người, đổi nội dung tin nhắn, chạy gửi thủ công và nhận báo cáo kết quả mỗi ngày qua Telegram.
+- 📷 **Đăng nhập QR (`qr_login.py`)**: Hỗ trợ lấy mã QR tự động và phát hiện phiên đăng nhập mới.
+- ⏰ **Bộ lập lịch tích hợp (`scheduler.py`)**: Tự động kích hoạt gửi streak vào giờ cố định mỗi ngày (mặc định 08:00, đổi bằng `--time`).
 
 ---
 
@@ -24,15 +27,24 @@ tiktok-streak/
 ├── config.py           # Quản lý cấu hình, nạp .env, màu sắc terminal & tham số
 ├── browser.py          # Khởi tạo Selenium Stealth & quản lý lưu/nạp Cookies
 ├── tiktok_client.py    # Lớp tương tác lõi (Login, Chat, Human Typing, History)
+├── friends_manager.py  # Đọc/ghi danh sách bạn bè, trạng thái bật/tắt
 ├── login.py            # Công cụ đăng nhập trực quan & lưu cookies.json
+├── qr_login.py         # Đăng nhập bằng mã QR
 ├── scan_friends.py     # Quét danh sách bạn bè từ hộp thư vào friends.csv
 ├── main.py             # Script chính tự động gửi tin nhắn Streak
 ├── scheduler.py        # Bộ hẹn giờ gửi tự động mỗi ngày theo giờ cố định
+├── app.py              # Web dashboard cục bộ (quản lý bạn bè, log, gửi thử)
+├── dashboard_utils.py  # Tiện ích cho dashboard (config, quét bạn, gửi tin)
+├── telegram_bot.py     # Bot Telegram quản lý và báo cáo kết quả
+├── web/
+│   └── index.html      # Giao diện web dashboard
 ├── requirements.txt    # Danh sách thư viện phụ thuộc
 ├── .env.example        # Mẫu file cấu hình môi trường
-├── friends.csv         # Danh sách username bạn bè nhận streak
+├── friends.example.csv # Mẫu danh sách bạn bè (copy thành friends.csv)
 └── README.md           # Tài liệu hướng dẫn
 ```
+
+> ⚠️ Các file `cookies.json`, `.env`, `config.json`, `friends.csv`, `friends.json`, `streak_history.json`, `chrome_profile/` và ảnh debug chứa dữ liệu cá nhân/phiên đăng nhập — **đã nằm trong `.gitignore`, tuyệt đối không commit lên GitHub.**
 
 ---
 
@@ -43,7 +55,8 @@ tiktok-streak/
 Yêu cầu Python 3.8+ và trình duyệt Google Chrome.
 
 ```bash
-cd D:\workspace\tiktok-streak
+git clone <repo-url> tiktok-streak
+cd tiktok-streak
 pip install -r requirements.txt
 ```
 
@@ -95,7 +108,7 @@ Quét danh sách bạn bè từ hộp thư TikTok để lưu vào `friends.csv`:
 python scan_friends.py
 ```
 
-*Bạn cũng có thể mở trực tiếp file `friends.csv` để tự thêm hoặc bớt username tùy ý.*
+*Bạn cũng có thể mở trực tiếp file `friends.csv` để tự thêm hoặc bớt username tùy ý. Nếu chưa muốn quét, hãy copy file mẫu: `cp friends.example.csv friends.csv`.*
 
 ---
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from browser import init_browser
 from config import Config, Logger
+from friends_manager import get_active_usernames, load_friends
 from tiktok_client import TikTokClient
 
 
@@ -20,31 +21,10 @@ def parse_args():
     parser.add_argument("--force", action="store_true", help="Bắt buộc gửi lại ngay cả khi hôm nay đã gửi")
     parser.add_argument("--user", type=str, default=None, help="Chỉ gửi tin nhắn tới một username cụ thể (ví dụ: --user vanhh_1)")
     parser.add_argument("--message", type=str, default=None, help="Nội dung tin nhắn tùy chỉnh (phân cách bởi | để random)")
-    parser.add_argument("--file", type=str, default=str(Config.FRIENDS_CSV), help="Đường dẫn tới file CSV danh sách bạn bè")
+    parser.add_argument("--file", type=str, default=None, help="Đường dẫn tới file CSV/JSON danh sách bạn bè tùy chỉnh")
     parser.add_argument("--delay-min", type=float, default=Config.DELAY_MIN, help="Thời gian nghỉ tối thiểu giữa 2 người (giây)")
     parser.add_argument("--delay-max", type=float, default=Config.DELAY_MAX, help="Thời gian nghỉ tối đa giữa 2 người (giây)")
     return parser.parse_args()
-
-
-def load_friends_list(csv_path):
-    """Load friends list from CSV file."""
-    path = Path(csv_path)
-    if not path.exists():
-        Logger.warning(f"File danh sách bạn bè '{path.name}' chưa tồn tại.")
-        return []
-
-    friends = []
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                uname = row.get("Username", "").strip()
-                if uname and not uname.startswith("#"):
-                    friends.append(uname.lstrip("@"))
-    except Exception as e:
-        Logger.error(f"Lỗi khi đọc file friends.csv: {e}")
-
-    return friends
 
 
 def main():
@@ -55,13 +35,30 @@ def main():
     if args.user:
         targets = [args.user.strip().lstrip("@")]
         Logger.info(f"Chế độ mục tiêu đơn: Gửi tới @{targets[0]}")
-    else:
-        targets = load_friends_list(args.file)
-        if not targets:
-            Logger.warning(f"Danh sách bạn bè trong '{args.file}' trống!")
-            Logger.info("Gợi ý: Hãy chạy 'python scan_friends.py' để tự động quét bạn bè từ hộp thư hoặc thêm vào 'friends.csv'.")
+    elif args.file:
+        custom_path = Path(args.file)
+        if not custom_path.exists():
+            Logger.error(f"File tùy chỉnh '{args.file}' không tồn tại!")
             return
-        Logger.info(f"Đã tải {len(targets)} bạn bè từ '{Path(args.file).name}'")
+        targets = []
+        try:
+            with open(custom_path, "r", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    u = row.get("Username", "").strip().lstrip("@")
+                    if u and not u.startswith("#"):
+                        targets.append(u)
+        except Exception as e:
+            Logger.error(f"Lỗi khi đọc file '{args.file}': {e}")
+            return
+        Logger.info(f"Đã tải {len(targets)} bạn bè từ file tùy chỉnh '{custom_path.name}'")
+    else:
+        targets = get_active_usernames()
+        if not targets:
+            Logger.warning("Danh sách bạn bè đang trống hoặc chưa bật ai!")
+            Logger.info("Gợi ý: Hãy chạy 'python scan_friends.py' để tự động quét bạn bè từ hộp thư hoặc dùng Telegram bot /add.")
+            return
+        Logger.info(f"Đã tải {len(targets)} bạn bè được bật (enabled) từ hệ thống quản lý bạn bè.")
 
     if args.dry_run:
         Logger.warning("⚠️  Đang chạy ở chế độ DRY-RUN (Chỉ kiểm tra, KHÔNG gửi tin nhắn thật) ⚠️")
@@ -78,6 +75,15 @@ def main():
         # Check authentication
         if not client.ensure_authenticated():
             Logger.error("Chưa đăng nhập! Vui lòng chạy 'python login.py' để đăng nhập lưu cookie trước.")
+            try:
+                from telegram_bot import send_telegram_message
+                send_telegram_message(
+                    "⚠️ <b>Không gửi được streak hôm nay</b>\n"
+                    "Phiên đăng nhập TikTok không còn hiệu lực.\n"
+                    "Mở bot và dùng <code>/login</code> để quét mã QR đăng nhập lại."
+                )
+            except Exception:
+                pass
             return
 
         details = []

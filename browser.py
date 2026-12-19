@@ -1,4 +1,5 @@
 import json
+import socket
 import time
 from pathlib import Path
 from selenium import webdriver
@@ -7,6 +8,56 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
 
 from config import Config, Logger
+
+COOKIE_BOOTSTRAP_URL = "https://www.tiktok.com/robots.txt"
+
+
+def wait_page_ready(driver, timeout=5.0):
+    """
+    Block until document is interactive or complete.
+    TikTok is a heavy SPA; interactive is sufficient for cookies and DOM operations.
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            state = driver.execute_script("return document.readyState")
+        except Exception:
+            return False
+        if state in ("interactive", "complete"):
+            return True
+        time.sleep(0.15)
+    return False
+
+
+def _clean_stale_profile_lock(profile_dir):
+    """Xoá Singleton* nếu tiến trình Chrome đang giữ lock đã chết.
+
+    Chrome crash (hoặc bị kill) để lại SingletonLock trỏ tới PID không còn
+    tồn tại; lần chạy sau Chrome sẽ không khởi động được.
+    """
+    lock = profile_dir / "SingletonLock"
+    try:
+        if not lock.is_symlink() and not lock.exists():
+            return
+        target = lock.resolve().name  # dạng "arc-1800718"
+        host, _, pid = target.rpartition("-")
+        alive = (
+            host == socket.gethostname()
+            and pid.isdigit()
+            and Path(f"/proc/{pid}").exists()
+        )
+        if alive:
+            return
+        for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+            try:
+                (profile_dir / name).unlink()
+            except FileNotFoundError:
+                pass
+            except Exception:
+                pass
+        Logger.info("Đã dọn lock profile Chrome cũ (tiến trình đã chết).")
+    except Exception:
+        pass
 
 
 def init_browser(headless=None, use_profile=True):
@@ -31,6 +82,11 @@ def init_browser(headless=None, use_profile=True):
     chrome_options.add_argument("--remote-debugging-pipe")
     chrome_options.add_argument("--window-size=1366,768")
 
+    # Proxy server configuration
+    if Config.PROXY_SERVER:
+        chrome_options.add_argument(f"--proxy-server={Config.PROXY_SERVER}")
+        Logger.info(f"Sử dụng Proxy: {Config.PROXY_SERVER}")
+
     user_agent = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -48,6 +104,7 @@ def init_browser(headless=None, use_profile=True):
     # Persistent user profile (optional)
     if use_profile and Config.USER_DATA_DIR:
         profile_path = str(Config.USER_DATA_DIR.resolve())
+        _clean_stale_profile_lock(Path(profile_path))
         chrome_options.add_argument(f"--user-data-dir={profile_path}")
 
     try:
@@ -112,6 +169,7 @@ def load_cookies(driver, cookies_path=None, target_domain="https://www.tiktok.co
     """
     path = Path(cookies_path) if cookies_path else Config.COOKIES_FILE
     cookies_to_add = []
+    file_has_session = False
 
     # 1. Load from cookies.json if available
     if path.exists():
@@ -121,6 +179,9 @@ def load_cookies(driver, cookies_path=None, target_domain="https://www.tiktok.co
 
             if isinstance(data, list):
                 cookies_to_add.extend(data)
+                file_has_session = any(
+                    c.get("name") in ("sessionid", "sessionid_ss") for c in data if isinstance(c, dict)
+                )
             elif isinstance(data, dict):
                 for k, v in data.items():
                     cookies_to_add.append({
@@ -129,19 +190,22 @@ def load_cookies(driver, cookies_path=None, target_domain="https://www.tiktok.co
                         "domain": ".tiktok.com",
                         "path": "/",
                     })
+                file_has_session = bool({"sessionid", "sessionid_ss"} & set(map(str, data)))
         except Exception as e:
             Logger.warning(f"Không thể đọc '{path.name}': {e}")
 
-    # 2. Add/Override with TIKTOK_SESSION_ID if provided
-    if Config.TIKTOK_SESSION_ID:
+    # 2. Add/Override with TIKTOK_SESSION_ID if provided and file lacks session
+    if not file_has_session and Config.TIKTOK_SESSION_ID:
         sid = Config.TIKTOK_SESSION_ID.strip()
-        cookies_to_add.extend([
-            {"name": "sessionid", "value": sid, "domain": ".tiktok.com", "path": "/"},
-            {"name": "sessionid_ss", "value": sid, "domain": ".tiktok.com", "path": "/"},
-        ])
+        if sid:
+            Logger.info("Sử dụng TIKTOK_SESSION_ID từ .env")
+            cookies_to_add.extend([
+                {"name": "sessionid", "value": sid, "domain": ".tiktok.com", "path": "/"},
+                {"name": "sessionid_ss", "value": sid, "domain": ".tiktok.com", "path": "/"},
+            ])
 
-    # 3. Add/Override with raw cookies if provided
-    if Config.TIKTOK_COOKIE_RAW:
+    # 3. Add/Override with raw cookies if provided and file lacks session
+    if not file_has_session and Config.TIKTOK_COOKIE_RAW:
         for item in Config.TIKTOK_COOKIE_RAW.strip().split(";"):
             if "=" in item:
                 k, v = item.strip().split("=", 1)
@@ -157,40 +221,62 @@ def load_cookies(driver, cookies_path=None, target_domain="https://www.tiktok.co
         return False
 
     try:
-        # Navigate to domain first before injecting cookies
-        Logger.info("Điều hướng đến TikTok để nạp cookie...")
-        driver.get(target_domain)
-        time.sleep(2)
+        # Navigate to a lightweight bootstrap URL on TikTok domain first
+        Logger.info("Đang điều hướng đến TikTok để nạp cookie...")
+        driver.get(COOKIE_BOOTSTRAP_URL)
+        wait_page_ready(driver)
 
-        added_count = 0
-        for cookie in cookies_to_add:
-            cookie_dict = {}
-            # Standard required fields
-            for key in ["name", "value", "domain", "path", "expiry", "secure", "httpOnly"]:
-                if key in cookie:
-                    cookie_dict[key] = cookie[key]
+        def _inject(url):
+            driver.get(url)
+            wait_page_ready(driver)
+            count = 0
+            for cookie in cookies_to_add:
+                if not isinstance(cookie, dict):
+                    continue
+                cookie_dict = {}
+                for key in ["name", "value", "domain", "path", "secure", "httpOnly"]:
+                    if key in cookie:
+                        cookie_dict[key] = cookie[key]
 
-            # Normalize domain
-            domain_val = cookie_dict.get("domain", "")
-            if not domain_val or "tiktok.com" not in domain_val:
-                cookie_dict["domain"] = ".tiktok.com"
-            if not cookie_dict.get("path"):
-                cookie_dict["path"] = "/"
+                # Support expiry or expirationDate
+                if "expiry" in cookie:
+                    try:
+                        cookie_dict["expiry"] = int(cookie["expiry"])
+                    except Exception:
+                        pass
+                elif "expirationDate" in cookie:
+                    try:
+                        cookie_dict["expiry"] = int(cookie["expirationDate"])
+                    except Exception:
+                        pass
 
-            # Fix sameSite parameter if invalid for selenium
-            if "sameSite" in cookie and cookie["sameSite"] in ["Strict", "Lax", "None"]:
-                cookie_dict["sameSite"] = cookie["sameSite"]
+                # Normalize domain
+                domain_val = cookie_dict.get("domain", "")
+                if not domain_val or "tiktok.com" not in domain_val:
+                    cookie_dict["domain"] = ".tiktok.com"
+                if not cookie_dict.get("path"):
+                    cookie_dict["path"] = "/"
 
-            try:
-                driver.add_cookie(cookie_dict)
-                added_count += 1
-            except Exception:
-                continue
+                # Fix sameSite parameter if invalid for selenium
+                if "sameSite" in cookie and cookie["sameSite"] in ["Strict", "Lax", "None"]:
+                    cookie_dict["sameSite"] = cookie["sameSite"]
+
+                try:
+                    driver.add_cookie(cookie_dict)
+                    count += 1
+                except Exception:
+                    continue
+            return count
+
+        added_count = _inject(COOKIE_BOOTSTRAP_URL)
+        if added_count == 0:
+            Logger.info("Thử nạp cookie trên domain chính...")
+            added_count = _inject(target_domain)
 
         Logger.success(f"Đã nạp thành công {added_count}/{len(cookies_to_add)} cookies vào phiên trình duyệt.")
-        # Refresh to apply cookies
+        # Navigate to inbox
         driver.get(f"{target_domain}/messages?lang={Config.LANGUAGE}")
-        time.sleep(5)
+        wait_page_ready(driver)
         return True
 
     except Exception as e:

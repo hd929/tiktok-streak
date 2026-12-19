@@ -76,18 +76,28 @@ class TikTokClient:
         self.wait = wait
         self.history = StreakHistory()
 
+    def _debug_screenshot(self, filename="debug.png"):
+        """Save a debug screenshot safely without crashing."""
+        try:
+            path = Config.BASE_DIR / filename
+            self.driver.save_screenshot(str(path))
+        except Exception:
+            pass
+
     def is_logged_in(self, max_retries=3):
         """Check if current session is authenticated with retry for slower network/page load."""
         for attempt in range(max_retries):
             try:
-                current_url = self.driver.current_url
-                if "/login" in current_url:
-                    return False
-
-                # 1. Check cookies for session id
+                # 1. Ưu tiên cookie phiên: sau khi quét QR, TikTok có thể vẫn
+                #    giữ URL /login trong lúc SPA chuyển trang, nên phải kiểm
+                #    tra cookie TRƯỚC khi loại theo URL.
                 cookies = {c["name"]: c["value"] for c in self.driver.get_cookies()}
                 if "sessionid" in cookies or "sessionid_ss" in cookies:
                     return True
+
+                current_url = self.driver.current_url
+                if "/login" in current_url:
+                    return False
 
                 # 2. Check title / URL
                 title = self.driver.title or ""
@@ -288,7 +298,7 @@ class TikTokClient:
         with active streak stickers / nudge exchanges.
         """
         self.navigate_to_inbox()
-        csv_file = Path(output_csv) if output_csv else Config.FRIENDS_CSV
+        from friends_manager import load_friends, save_friends
 
         mode_text = "CHỈ bạn bè đang giữ chuỗi Streak 🔥" if streak_only else "TẤT CẢ cuộc hội thoại"
         Logger.info(f"Bắt đầu quét ({mode_text}) từ hộp thư (Số lần cuộn: {scroll_rounds})...")
@@ -303,22 +313,23 @@ class TikTokClient:
         items = self.get_conversation_elements()
         Logger.info(f"Tìm thấy tổng cộng {len(items)} cuộc trò chuyện trong hộp thư.")
 
-        streak_friends = []
-        all_friends = []
+        existing_friends = load_friends()
+        existing_map = {f["username"].lower(): f for f in existing_friends}
+
+        found_users = []
 
         for idx, item in enumerate(items):
             try:
-                # Scroll item into view & click
                 self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
                 time.sleep(0.3)
                 self.driver.execute_script("arguments[0].click();", item)
                 time.sleep(1.2)
 
                 username = self.extract_username_from_conversation(item)
-                if not username or username in all_friends:
+                if not username or username.lower() in found_users:
                     continue
 
-                all_friends.append(username)
+                found_users.append(username.lower())
                 item_text = item.text or ""
 
                 # Check inside chat room for stickers / flames
@@ -334,30 +345,30 @@ class TikTokClient:
                 elif len(stickers) >= 2 or "🔥" in body_text:
                     is_streak = True
 
-                if is_streak:
-                    streak_friends.append(username)
-                    Logger.streak(f"[{idx+1}/{len(items)}] Phát hiện đang giữ Streak: @{username}")
-                else:
+                if streak_only and not is_streak:
                     Logger.info(f"[{idx+1}/{len(items)}] Bỏ qua (không giữ Streak): @{username}")
+                    continue
 
-            except Exception as e:
+                Logger.streak(f"[{idx+1}/{len(items)}] Ghi nhận: @{username}")
+                if username.lower() in existing_map:
+                    existing_map[username.lower()]["enabled"] = True
+                else:
+                    new_item = {
+                        "username": username,
+                        "nickname": username,
+                        "enabled": True,
+                        "status": "Chưa gửi"
+                    }
+                    existing_friends.append(new_item)
+                    existing_map[username.lower()] = new_item
+
+            except Exception:
                 continue
 
-        # Determine output list
-        final_list = streak_friends if streak_only else all_friends
-
-        # Write out to CSV
-        try:
-            with open(csv_file, "w", encoding="utf-8", newline="") as f:
-                writer = csv.writer(f)
-                writer.writerow(["Username"])
-                for u in sorted(final_list):
-                    writer.writerow([u])
-            Logger.success(f"Hoàn tất quét! Đã lưu {len(final_list)} bạn bè vào '{csv_file.name}'.")
-        except Exception as e:
-            Logger.error(f"Không thể lưu file CSV: {e}")
-
-        return final_list
+        self.last_scan_found = list(found_users)
+        save_friends(existing_friends)
+        Logger.success(f"Hoàn tất quét! Đã cập nhật {len(existing_friends)} bạn bè vào hệ thống.")
+        return [f["username"] for f in existing_friends]
 
     def human_type(self, element, text, speed=None):
         """Simulate human typing with full support for Unicode emojis (🔥) and DraftJS rich text."""
@@ -381,6 +392,13 @@ class TikTokClient:
                 except Exception:
                     self.driver.execute_cdp_cmd("Input.insertText", {"text": char})
             time.sleep(random.uniform(base_speed * 0.4, base_speed * 1.6))
+
+        # Force React / Draft.js state update
+        try:
+            element.send_keys(Keys.SPACE)
+            element.send_keys(Keys.BACKSPACE)
+        except Exception:
+            pass
 
     def send_streak_message(self, username, custom_message=None, dry_run=False, force=False, _retry=0):
         """
@@ -413,13 +431,22 @@ class TikTokClient:
             items = self.get_conversation_elements()
 
         target_found = False
+        target_item = None
 
-        # Try visible items first
-        for idx in range(len(items)):
-            current_items = self.get_conversation_elements()
-            if idx >= len(current_items):
-                break
-            item = current_items[idx]
+        # Optimization: Prioritize sidebar items containing username in text
+        candidate_items = []
+        other_items = []
+        for it in items:
+            try:
+                if user_clean.lower() in (it.text or "").lower():
+                    candidate_items.append(it)
+                else:
+                    other_items.append(it)
+            except Exception:
+                other_items.append(it)
+        ordered_items = candidate_items + other_items
+
+        for item in ordered_items:
             try:
                 self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
                 time.sleep(0.3)
@@ -429,6 +456,7 @@ class TikTokClient:
                 current_user = self.extract_username_from_conversation()
                 if current_user and current_user.lower() == user_clean.lower():
                     target_found = True
+                    target_item = item
                     break
             except Exception:
                 continue
@@ -451,6 +479,7 @@ class TikTokClient:
                         current_user = self.extract_username_from_conversation()
                         if current_user and current_user.lower() == user_clean.lower():
                             target_found = True
+                            target_item = item
                             break
                     except Exception:
                         continue
@@ -461,7 +490,8 @@ class TikTokClient:
             Logger.error(f"❌ Không tìm thấy cuộc trò chuyện của @{user_clean} trong hộp thư!")
             return False
 
-        # 3. Locate chat input element
+        # 3. Locate chat input element; the composer can lag behind the chat header,
+        # so re-open the matched conversation and retry instead of failing the day.
         input_selectors = [
             (By.XPATH, '//div[contains(@class, "public-DraftEditor-content") and @contenteditable="true"]'),
             (By.XPATH, '//div[@contenteditable="true" and @role="textbox"]'),
@@ -470,13 +500,38 @@ class TikTokClient:
             (By.CSS_SELECTOR, '[data-e2e="chat-input"]'),
         ]
 
-        chat_input = self.find_element_with_fallbacks(input_selectors, timeout=8)
+        chat_input = self.find_element_with_fallbacks(input_selectors, timeout=12)
+        for attempt in range(2):
+            if chat_input:
+                break
+            Logger.warning(f"⚠️ Ô nhập chưa sẵn sàng cho @{user_clean}, mở lại hội thoại (lần {attempt + 1}/2)...")
+            try:
+                self.driver.execute_script("if (document.activeElement) document.activeElement.blur();")
+                if target_item is not None:
+                    self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", target_item)
+                    time.sleep(0.3)
+                    self.driver.execute_script("arguments[0].click();", target_item)
+                    time.sleep(1.5)
+            except Exception:
+                pass
+            chat_input = self.find_element_with_fallbacks(input_selectors, timeout=8)
+
         if not chat_input:
+            self._debug_screenshot("debug_chat_input_missing.png")
             Logger.error(f"❌ Không tìm thấy ô nhập tin nhắn cho @{user_clean}!")
             return False
 
-        # 4. Prepare message text
+        # 4. Prepare message text with template tags support
         msg = Config.get_random_message(custom_message)
+        now = time.localtime()
+        msg = msg.replace("{time}", time.strftime("%H:%M:%S", now))
+        msg = msg.replace("{date}", time.strftime("%d/%m/%Y", now))
+        msg = msg.replace("{datetime}", time.strftime("%H:%M:%S %d/%m/%Y", now))
+        msg = msg.replace("{hour}", time.strftime("%H", now))
+        msg = msg.replace("{minute}", time.strftime("%M", now))
+        msg = msg.replace("{second}", time.strftime("%S", now))
+        msg = msg.replace("{username}", "@" + user_clean)
+        msg = msg.replace("{nickname}", "@" + user_clean)
 
         if dry_run:
             Logger.streak(f"[DRY-RUN] Sẽ gửi tới @{user_clean}: '{msg}' (Không gửi thật)")
@@ -512,6 +567,15 @@ class TikTokClient:
                     chat_input.send_keys(Keys.RETURN)
                 except Exception:
                     pass
+
+            # Fallback click JS send button
+            try:
+                time.sleep(0.5)
+                self.driver.execute_script(
+                    "const btn = document.querySelector('[data-e2e=\"chat-send-button\"], button[aria-label=\"Send\"], div[class*=\"SendButton\"]'); if (btn) btn.click();"
+                )
+            except Exception:
+                pass
 
             time.sleep(2)
             Logger.streak(f"✅ Đã gửi thành công tới @{user_clean}: '{msg}'")

@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Công cụ tự động giữ chuỗi Tiktok - Local Dashboard</title>
+  <style>
+    /* shadcn/ui Light Mode Design Tokens */
+    :root {
+      --background: #f8fafc;
+      --foreground: #0f172a;
+      --card: #ffffff;
+      --card-foreground: #0f172a;
+      --primary: #0f172a;
+      --primary-foreground: #f8fafc;
+      --secondary: #f1f5f9;
+      --secondary-foreground: #0f172a;
+      --muted: #f1f5f9;
+      --muted-foreground: #64748b;
+      --accent: #f1f5f9;
+      --accent-foreground: #0f172a;
+      --destructive: #ef4444;
+      --destructive-foreground: #ffffff;
+      --border: #e2e8f0;
+      --input: #e2e8f0;
+      --ring: #0f172a;
+      --radius: 6px;
+      --success-bg: #ecfdf5;
+      --success-fg: #059669;
+      --success-border: #a7f3d0;
+      --warning-bg: #fffbeb;
+      --warning-fg: #d97706;
+      --warning-border: #fde68a;
+      --error-bg: #fef2f2;
+      --error-fg: #dc2626;
+      --error-border: #fecaca;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      transition: none !important;
+      animation: none !important;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--background);
+      color: var(--foreground);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    /* SVG Icon utility */
+    .icon {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      stroke-width: 2;
+      stroke: currentColor;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+    .icon-sm { width: 14px; height: 14px; }
+    .icon-lg { width: 18px; height: 18px; }
+
+    /* Header Navbar */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      margin-bottom: 20px;
+    }
+
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--foreground);
+      letter-spacing: -0.01em;
+    }
+
+    .brand-subtitle {
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .badge-success {
+      background: var(--success-bg);
+      color: var(--success-fg);
+      border: 1px solid var(--success-border);
+    }
+    .badge-error {
+      background: var(--error-bg);
+      color: var(--error-fg);
+      border: 1px solid var(--error-border);
+    }
+    .badge-muted {
+      background: var(--muted);
+      color: var(--muted-foreground);
+      border: 1px solid var(--border);
+    }
+    .badge-warning {
+      background: var(--warning-bg);
+      color: var(--warning-fg);
+      border: 1px solid var(--warning-border);
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--foreground);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Grid Layout */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 860px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    /* Forms & Inputs */
+    .form-group {
+      margin-bottom: 14px;
+    }
+    .form-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 6px;
+      color: var(--foreground);
+    }
+    .form-input {
+      width: 100%;
+      height: 36px;
+      border: 1px solid var(--input);
+      border-radius: var(--radius);
+      padding: 0 12px;
+      font-size: 13px;
+      background: var(--card);
+      color: var(--foreground);
+      outline: none;
+    }
+    .form-input:focus {
+      border-color: var(--ring);
+    }
+
+    /* Template Tags & Preview */
+    .template-tags-wrapper {
+      margin-top: 8px;
+    }
+    .template-tags-title {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted-foreground);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .template-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .template-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: var(--foreground);
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .template-chip:hover {
+      background: #e2e8f0;
+      border-color: #cbd5e1;
+    }
+    .template-chip .chip-desc {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 10px;
+      color: var(--muted-foreground);
+    }
+    .message-preview-box {
+      margin-top: 8px;
+      padding: 8px 12px;
+      background: #f8fafc;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      font-size: 12px;
+      color: var(--muted-foreground);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      word-break: break-word;
+    }
+    .message-preview-text {
+      color: var(--foreground);
+      font-weight: 500;
+    }
+
+    .form-row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .checkbox-label input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: var(--radius);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .btn-sm {
+      height: 30px;
+      padding: 0 10px;
+      font-size: 12px;
+      border-radius: 4px;
+    }
+    .btn-lg {
+      height: 42px;
+      padding: 0 20px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .btn-primary:hover {
+      background: #1e293b;
+    }
+
+    .btn-secondary {
+      background: var(--card);
+      color: var(--foreground);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover {
+      background: var(--secondary);
+    }
+
+    .btn-destructive {
+      background: var(--destructive);
+      color: var(--destructive-foreground);
+      border-color: var(--destructive);
+    }
+    .btn-destructive:hover {
+      background: #dc2626;
+    }
+
+    .btn-outline-danger {
+      background: var(--card);
+      color: var(--destructive);
+      border-color: var(--border);
+    }
+    .btn-outline-danger:hover {
+      background: var(--error-bg);
+      border-color: var(--error-border);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Action bar */
+    .action-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+      margin-bottom: 20px;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .action-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .action-stats {
+      font-size: 13px;
+      color: var(--muted-foreground);
+    }
+    .action-stats strong {
+      color: var(--foreground);
+    }
+
+    /* Table Toolbar */
+    .table-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .search-wrapper {
+      position: relative;
+      min-width: 240px;
+    }
+    .search-icon {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted-foreground);
+      pointer-events: none;
+    }
+    .search-input {
+      padding-left: 32px;
+      height: 32px;
+      font-size: 12px;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Table */
+    .table-container {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+      max-height: 480px;
+      overflow-y: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13px;
+    }
+
+    thead {
+      position: sticky;
+      top: 0;
+      background: #f8fafc;
+      z-index: 10;
+    }
+
+    th {
+      padding: 10px 14px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted-foreground);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid #f1f5f9;
+      color: var(--foreground);
+      vertical-align: middle;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: #f8fafc;
+    }
+
+    tr.row-disabled td {
+      color: var(--muted-foreground);
+      background: #fafafa;
+    }
+
+    .cell-center {
+      text-align: center;
+    }
+
+    .user-handle {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: var(--foreground);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .user-handle:hover {
+      text-decoration: underline;
+    }
+
+    /* Modal */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.4);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay.active {
+      display: flex;
+    }
+    .modal {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      width: 100%;
+      max-width: 420px;
+      padding: 20px;
+    }
+    .modal-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    /* Logs Console */
+    .log-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      height: 180px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      color: var(--foreground);
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
+    .log-line {
+      margin-bottom: 2px;
+    }
+    .log-time {
+      color: var(--muted-foreground);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+
+    <!-- HEADER NAVBAR -->
+    <header class="header">
+      <div class="header-brand">
+        <svg class="icon icon-lg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <div>
+          <div class="brand-title">Công cụ tự động giữ chuỗi Tiktok</div>
+          <div class="brand-subtitle">Tác giả: Hòa Quang Thắng</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="cookieBadge" class="badge badge-muted">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          <span id="cookieText">Đang kiểm tra...</span>
+        </span>
+        <button class="btn btn-secondary btn-sm" onclick="openLoginCookies()">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="m21 2-2 2m-6 6 7 7v3h-3l-7-7m-2 2a5 5 0 1 1 7-7 5 5 0 0 1-7 7z"/></svg>
+          Đăng nhập / Cập nhật Cookies
+        </button>
+        <button class="btn btn-outline-danger btn-sm" onclick="confirmResetAllData()" title="Xóa toàn bộ bạn bè, cookies, cấu hình về trạng thái trắng">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+          Xóa toàn bộ dữ liệu
+        </button>
+      </div>
+    </header>
+
+    <!-- ACTION CONTROL BAR -->
+    <section class="action-bar">
+      <div class="action-group">
+        <button id="btnStart" class="btn btn-primary btn-lg" onclick="startSending()">
+          <svg class="icon icon-lg" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Bắt đầu gửi tin nhắn Streak
+        </button>
+        <button id="btnStop" class="btn btn-outline-danger btn-lg" onclick="stopTask()" disabled>
+          <svg class="icon icon-lg" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>
+          Dừng lại
+        </button>
+      </div>
+      <div class="action-stats">
+        Đang chọn: <strong id="selectedCount">0</strong> / <strong id="totalCount">0</strong> bạn bè sẽ nhận tin nhắn
+      </div>
+    </section>
+
+    <!-- CONFIGURATION & SETTINGS CARD -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          Cấu hình gửi tin nhắn
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="saveConfig()">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          Lưu cấu hình
+        </button>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label" for="cfgMessage">Nội dung tin nhắn:</label>
+          <input type="text" id="cfgMessage" class="form-input" placeholder="Nhập tin nhắn (ví dụ: Streak {time})" oninput="updateMessagePreview()">
+          
+          <div class="template-tags-wrapper">
+            <div class="template-tags-title">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+              <span>Thẻ template động (bấm để chèn nhanh vào tin nhắn):</span>
+            </div>
+            <div class="template-chips">
+              <button type="button" class="template-chip" onclick="insertTag('{time}')" title="Chèn giờ:phút:giây hiện tại">{time} <span class="chip-desc">(15:30:00)</span></button>
+              <button type="button" class="template-chip" onclick="insertTag('{date}')" title="Chèn ngày/tháng/năm hiện tại">{date} <span class="chip-desc">(30/09/2026)</span></button>
+              <button type="button" class="template-chip" onclick="insertTag('{datetime}')" title="Chèn ngày và giờ">{datetime} <span class="chip-desc">(Giờ + Ngày)</span></button>
+              <button type="button" class="template-chip" onclick="insertTag('{hour}')" title="Chèn giờ hiện tại">{hour} <span class="chip-desc">(Giờ)</span></button>
+              <button type="button" class="template-chip" onclick="insertTag('{minute}')" title="Chèn phút hiện tại">{minute} <span class="chip-desc">(Phút)</span></button>
+              <button type="button" class="template-chip" onclick="insertTag('{nickname}')" title="Chèn tên hiển thị bạn bè">{nickname} <span class="chip-desc">(Tên bạn)</span></button>
+              <button type="button" class="template-chip" onclick="insertTag('{username}')" title="Chèn TikTok handle">{username} <span class="chip-desc">(@handle)</span></button>
+            </div>
+          </div>
+
+          <div class="message-preview-box">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>Xem trước: <strong id="messagePreviewText" class="message-preview-text">Streak</strong></span>
+          </div>
+        </div>
+
+        <div>
+          <div class="form-row" style="margin-bottom: 14px;">
+            <div class="form-group" style="flex: 1; margin-bottom: 0;">
+              <label class="form-label" for="cfgDelay">Giãn cách an toàn (giây):</label>
+              <input type="number" id="cfgDelay" class="form-input" min="1" max="60" value="3">
+            </div>
+            <div class="form-group" style="padding-top: 22px; margin-bottom: 0;">
+              <label class="checkbox-label">
+                <input type="checkbox" id="cfgHeadless">
+                Chạy ẩn Chrome (Headless)
+              </label>
+            </div>
+          </div>
+
+          <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; font-size: 12px; color: var(--muted-foreground); line-height: 1.5;">
+            <div style="font-weight: 600; color: var(--foreground); margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              Tùy biến nội dung tin nhắn:
+            </div>
+            Bạn có thể viết câu thoại kết hợp như: <code>Streak {time}</code> hoặc <code>Chào {nickname}, duy trì streak lúc {time} ngày {date}</code>. Hệ thống sẽ tự động điền thời gian thực tế ngay khi gửi.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FRIENDS LIST & MANAGEMENT -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Danh sách bạn bè & Chọn lọc
+        </div>
+        <div class="toolbar-actions">
+          <button id="btnScan" class="btn btn-secondary btn-sm" onclick="startScan()">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            Quét bạn bè từ TikTok
+          </button>
+          <button class="btn btn-secondary btn-sm" onclick="openAddModal()">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Thêm thủ công
+          </button>
+          <button class="btn btn-secondary btn-sm" onclick="selectAll(true)">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+            Chọn tất cả
+          </button>
+          <button class="btn btn-secondary btn-sm" onclick="selectAll(false)">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            Bỏ chọn tất cả
+          </button>
+        </div>
+      </div>
+
+      <!-- Search & Filters -->
+      <div class="table-toolbar">
+        <div class="search-wrapper">
+          <svg class="icon icon-sm search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="searchInput" class="form-input search-input" placeholder="Tìm theo tên hoặc username..." oninput="filterTable()">
+        </div>
+        <div id="tableInfo" class="action-stats">
+          Hiển thị 26 / 26 bạn bè
+        </div>
+      </div>
+
+      <!-- Friends Table -->
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 48px;" class="cell-center">
+                <input type="checkbox" id="masterCheckbox" title="Chọn / Bỏ chọn tất cả" onchange="toggleMaster(this)">
+              </th>
+              <th>Tên hiển thị (Nickname)</th>
+              <th>TikTok Username (@handle)</th>
+              <th style="width: 230px;">Trạng thái</th>
+              <th style="width: 90px;" class="cell-center">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="friendsTableBody">
+            <tr>
+              <td colspan="5" class="cell-center" style="padding: 30px; color: var(--muted-foreground);">
+                Đang nạp danh sách bạn bè...
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- CONSOLE LOGS CARD -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <svg class="icon" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Nhật ký hoạt động (Live Logs)
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="clearLogs()">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/></svg>
+          Xóa nhật ký
+        </button>
+      </div>
+      <div id="logBox" class="log-box"></div>
+    </div>
+
+  </div>
+
+  <!-- MODAL: ADD FRIEND -->
+  <div id="addModal" class="modal-overlay">
+    <div class="modal">
+      <div class="modal-title">Thêm bạn bè mới</div>
+      <div class="form-group">
+        <label class="form-label" for="addUsername">TikTok Username (@handle):</label>
+        <input type="text" id="addUsername" class="form-input" placeholder="nhap_username_khong_dau_cach">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="addNickname">Tên gợi nhớ (Nickname):</label>
+        <input type="text" id="addNickname" class="form-input" placeholder="Tên hiển thị">
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary btn-sm" onclick="closeAddModal()">Hủy</button>
+        <button class="btn btn-primary btn-sm" onclick="submitAddFriend()">Thêm bạn bè</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let friendsData = [];
+    let lastLogIndex = 0;
+    let isTaskRunning = false;
+
+    // --- INITIALIZATION ---
+    document.addEventListener("DOMContentLoaded", () => {
+      fetchStatus();
+      fetchConfig();
+      fetchFriends();
+      fetchLogs();
+      setInterval(pollUpdates, 1500);
+      setInterval(updateMessagePreview, 1000);
+    });
+
+    async function pollUpdates() {
+      fetchStatus();
+      fetchLogs();
+    }
+
+    // --- STATUS & COOKIES ---
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        
+        const badge = document.getElementById("cookieBadge");
+        const text = document.getElementById("cookieText");
+        if (data.has_cookies) {
+          badge.className = "badge badge-success";
+          text.textContent = `Cookies: Sẵn sàng (${data.cookies_count})`;
+        } else {
+          badge.className = "badge badge-error";
+          text.textContent = "Cookies: Chưa có";
+        }
+
+        isTaskRunning = data.is_running;
+        document.getElementById("btnStart").disabled = isTaskRunning;
+        document.getElementById("btnScan").disabled = isTaskRunning;
+        document.getElementById("btnStop").disabled = !isTaskRunning;
+
+        if (isTaskRunning && data.task_name) {
+          document.getElementById("btnStart").textContent = `Đang chạy: ${data.task_name}...`;
+        } else {
+          document.getElementById("btnStart").innerHTML = `
+            <svg class="icon icon-lg" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Bắt đầu gửi tin nhắn Streak
+          `;
+        }
+      } catch (e) {
+        console.error("Error fetching status:", e);
+      }
+    }
+
+    // --- CONFIG ---
+    async function fetchConfig() {
+      try {
+        const res = await fetch("/api/config");
+        const cfg = await res.json();
+        document.getElementById("cfgMessage").value = cfg.message || "Streak";
+        document.getElementById("cfgDelay").value = cfg.delay_seconds || 3;
+        document.getElementById("cfgHeadless").checked = cfg.headless !== false;
+        updateMessagePreview();
+      } catch (e) {
+        console.error("Error fetching config:", e);
+      }
+    }
+
+    function insertTag(tag) {
+      const input = document.getElementById("cfgMessage");
+      const start = input.selectionStart || 0;
+      const end = input.selectionEnd || 0;
+      const val = input.value;
+      input.value = val.substring(0, start) + tag + val.substring(end);
+      const newPos = start + tag.length;
+      input.setSelectionRange(newPos, newPos);
+      input.focus();
+      updateMessagePreview();
+    }
+
+    function formatNumber2(n) {
+      return n < 10 ? '0' + n : '' + n;
+    }
+
+    function updateMessagePreview() {
+      const input = document.getElementById("cfgMessage");
+      if (!input) return;
+      const template = input.value;
+      const previewEl = document.getElementById("messagePreviewText");
+      if (!previewEl) return;
+      if (!template.trim()) {
+        previewEl.textContent = "(Tin nhắn trống)";
+        return;
+      }
+
+      const now = new Date();
+      const hh = formatNumber2(now.getHours());
+      const mm = formatNumber2(now.getMinutes());
+      const ss = formatNumber2(now.getSeconds());
+      const dd = formatNumber2(now.getDate());
+      const mon = formatNumber2(now.getMonth() + 1);
+      const yyyy = now.getFullYear();
+
+      const timeStr = `${hh}:${mm}:${ss}`;
+      const dateStr = `${dd}/${mon}/${yyyy}`;
+      const datetimeStr = `${timeStr} ${dateStr}`;
+
+      const sampleFriend = friendsData.find(f => f.enabled !== false) || friendsData[0] || { nickname: "Win", username: "gnaht34" };
+      const nick = sampleFriend.nickname || sampleFriend.username || "Win";
+      const uname = sampleFriend.username || "user_tiktok";
+
+      let rendered = template
+        .split("{time}").join(timeStr)
+        .split("{date}").join(dateStr)
+        .split("{datetime}").join(datetimeStr)
+        .split("{hour}").join(hh)
+        .split("{minute}").join(mm)
+        .split("{second}").join(ss)
+        .split("{nickname}").join(nick)
+        .split("{username}").join(uname);
+
+      previewEl.textContent = rendered;
+    }
+
+    async function saveConfig() {
+      const msg = document.getElementById("cfgMessage").value.trim() || "Streak";
+      const delay = parseInt(document.getElementById("cfgDelay").value) || 3;
+      const headless = document.getElementById("cfgHeadless").checked;
+
+      try {
+        const res = await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: msg, delay_seconds: delay, headless: headless })
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert("Đã lưu cấu hình thành công!");
+        }
+      } catch (e) {
+        alert("Lỗi khi lưu cấu hình: " + e);
+      }
+    }
+
+    // --- FRIENDS MANAGEMENT ---
+    async function fetchFriends() {
+      try {
+        const res = await fetch("/api/friends");
+        friendsData = await res.json();
+        renderTable();
+        updateMessagePreview();
+      } catch (e) {
+        console.error("Error fetching friends:", e);
+      }
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById("friendsTableBody");
+      const kw = document.getElementById("searchInput").value.toLowerCase().trim();
+      tbody.innerHTML = "";
+
+      let selectedCount = 0;
+      let matchedCount = 0;
+
+      friendsData.forEach((friend, idx) => {
+        const isEnabled = friend.enabled !== false;
+        if (isEnabled) selectedCount++;
+
+        const u = friend.username || "";
+        const nick = friend.nickname || u;
+        const status = friend.status || "Chưa gửi";
+
+        if (kw && !u.toLowerCase().includes(kw) && !nick.toLowerCase().includes(kw)) {
+          return;
+        }
+        matchedCount++;
+
+        let badgeClass = 'badge-muted';
+        let badgeIcon = '';
+        if (status.startsWith('Đã gửi')) {
+          badgeClass = 'badge-success';
+          badgeIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+        } else if (status.startsWith('Lỗi')) {
+          badgeClass = 'badge-error';
+          badgeIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+        }
+
+        const tr = document.createElement("tr");
+        if (!isEnabled) tr.className = "row-disabled";
+
+        tr.innerHTML = `
+          <td class="cell-center">
+            <input type="checkbox" ${isEnabled ? "checked" : ""} onchange="toggleFriend('${u}')">
+          </td>
+          <td>
+            <strong>${escapeHtml(nick)}</strong>
+          </td>
+          <td>
+            <a class="user-handle" href="https://www.tiktok.com/@${encodeURIComponent(u)}" target="_blank" rel="noopener">
+              @${escapeHtml(u)}
+            </a>
+          </td>
+          <td>
+            <span class="badge ${badgeClass}">
+              ${badgeIcon}
+              <span>${escapeHtml(status)}</span>
+            </span>
+          </td>
+          <td class="cell-center">
+            <button class="btn btn-outline-danger btn-sm" title="Xóa bạn này" onclick="deleteFriend('${u}')">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/></svg>
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      document.getElementById("selectedCount").textContent = selectedCount;
+      document.getElementById("totalCount").textContent = friendsData.length;
+      document.getElementById("tableInfo").textContent = `Hiển thị ${matchedCount} / ${friendsData.length} bạn bè`;
+      document.getElementById("masterCheckbox").checked = (selectedCount === friendsData.length && friendsData.length > 0);
+    }
+
+    function filterTable() {
+      renderTable();
+    }
+
+    async function toggleFriend(username) {
+      try {
+        await fetch("/api/friends/toggle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: username })
+        });
+        await fetchFriends();
+      } catch (e) {
+        console.error("Error toggling friend:", e);
+      }
+    }
+
+    async function selectAll(state) {
+      try {
+        await fetch("/api/friends/select-all", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state: state })
+        });
+        await fetchFriends();
+      } catch (e) {
+        console.error("Error setting all friends:", e);
+      }
+    }
+
+    function toggleMaster(checkbox) {
+      selectAll(checkbox.checked);
+    }
+
+    async function deleteFriend(username) {
+      if (!confirm(`Bạn có chắc muốn xóa @${username} khỏi danh sách?`)) return;
+      try {
+        await fetch("/api/friends/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: username })
+        });
+        await fetchFriends();
+      } catch (e) {
+        console.error("Error deleting friend:", e);
+      }
+    }
+
+    // Modal Add Friend
+    function openAddModal() {
+      document.getElementById("addUsername").value = "";
+      document.getElementById("addNickname").value = "";
+      document.getElementById("addModal").classList.add("active");
+    }
+    function closeAddModal() {
+      document.getElementById("addModal").classList.remove("active");
+    }
+    async function submitAddFriend() {
+      const u = document.getElementById("addUsername").value.trim().replace("@", "");
+      const nick = document.getElementById("addNickname").value.trim() || u;
+      if (!u) {
+        alert("Vui lòng nhập Username!");
+        return;
+      }
+      try {
+        await fetch("/api/friends/add", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: u, nickname: nick })
+        });
+        closeAddModal();
+        await fetchFriends();
+      } catch (e) {
+        alert("Lỗi khi thêm bạn bè: " + e);
+      }
+    }
+
+    // --- EXECUTION ACTIONS ---
+    async function startScan() {
+      if (isTaskRunning) return;
+      try {
+        const res = await fetch("/api/scan", { method: "POST" });
+        const data = await res.json();
+        if (data.error) alert(data.error);
+        fetchStatus();
+      } catch (e) {
+        alert("Lỗi khởi chạy quét: " + e);
+      }
+    }
+
+    async function startSending() {
+      if (isTaskRunning) return;
+      saveConfig(); // auto save latest config
+      try {
+        const res = await fetch("/api/send", { method: "POST" });
+        const data = await res.json();
+        if (data.error) alert(data.error);
+        fetchStatus();
+      } catch (e) {
+        alert("Lỗi khởi chạy gửi: " + e);
+      }
+    }
+
+    async function stopTask() {
+      try {
+        await fetch("/api/stop", { method: "POST" });
+        fetchStatus();
+      } catch (e) {
+        alert("Lỗi khi dừng tác vụ: " + e);
+      }
+    }
+
+    async function openLoginCookies() {
+      if (isTaskRunning) {
+        alert("Đang có tác vụ khác đang chạy!");
+        return;
+      }
+      if (!confirm("Trình duyệt Chrome sẽ mở ra trang TikTok để bạn đăng nhập. Bạn có muốn tiếp tục?")) return;
+      try {
+        const res = await fetch("/api/login-cookies", { method: "POST" });
+        const data = await res.json();
+        if (data.error) alert(data.error);
+      } catch (e) {
+        alert("Lỗi mở đăng nhập: " + e);
+      }
+    }
+
+    async function confirmResetAllData() {
+      if (isTaskRunning) {
+        alert("Vui lòng đợi hoặc bấm 'Dừng lại' tác vụ đang chạy trước khi xóa dữ liệu!");
+        return;
+      }
+      const confirmed = confirm(
+        "CẢNH BÁO: Bạn có chắc chắn muốn xóa toàn bộ dữ liệu?\n\n" +
+        "• Danh sách bạn bè sẽ bị xóa trắng hoàn toàn.\n" +
+        "• Cookies đăng nhập sẽ bị xóa.\n" +
+        "• Cấu hình tin nhắn sẽ đưa về mặc định ban đầu.\n" +
+        "• Toàn bộ nhật ký hoạt động sẽ được làm mới.\n\n" +
+        "Hành động này sẽ đưa công cụ về trạng thái một tool trắng tinh!"
+      );
+      if (!confirmed) return;
+
+      try {
+        const res = await fetch("/api/reset-data", { method: "POST" });
+        const data = await res.json();
+        if (data.success) {
+          alert("Đã xóa toàn bộ dữ liệu thành công! Tool đã trở về trạng thái trắng.");
+          lastLogIndex = 0;
+          document.getElementById("logBox").innerHTML = "";
+          fetchStatus();
+          fetchConfig();
+          fetchFriends();
+          fetchLogs();
+        } else {
+          alert("Lỗi: " + (data.error || "Không thể xóa dữ liệu"));
+        }
+      } catch (e) {
+        alert("Lỗi kết nối khi xóa dữ liệu: " + e);
+      }
+    }
+
+    // --- LOGS ---
+    async function fetchLogs() {
+      try {
+        const res = await fetch(`/api/logs?since=${lastLogIndex}`);
+        const data = await res.json();
+        if (data.logs && data.logs.length > 0) {
+          const logBox = document.getElementById("logBox");
+          data.logs.forEach(log => {
+            const div = document.createElement("div");
+            div.className = "log-line";
+            div.textContent = log;
+            logBox.appendChild(div);
+          });
+          lastLogIndex = data.next_index;
+          logBox.scrollTop = logBox.scrollHeight;
+        }
+      } catch (e) {}
+    }
+
+    async function clearLogs() {
+      try {
+        await fetch("/api/logs/clear", { method: "POST" });
+        document.getElementById("logBox").innerHTML = "";
+        lastLogIndex = 0;
+      } catch (e) {}
+    }
+
+    function escapeHtml(str) {
+      if (!str) return "";
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>

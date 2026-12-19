@@ -7,16 +7,33 @@ __pycache__/
 env/
 venv/
 ENV/
-.venv
+.venv/
 
-# TikTok Streak session & profile
+# TikTok session & local browser profile
 cookies.json
+cookies.json.*
 chrome_profile/
 streak_history.json
+qr_login*.png
+login_after.png
+debug_*.png
+profile_*.png
 *.log
 
-# Environment variables
+# Local configuration & personal data (never commit these)
 .env
+.env.*
+!.env.example
+config.json
+friends.json
+friends.json.*
+friends.csv
+!friends.example.csv
+*.bak-*
+
+# Secrets
+*.pem
+*.key
 
 # OS / Editor
 .DS_Store

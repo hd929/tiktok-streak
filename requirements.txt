@@ -4,3 +4,4 @@ webdriver-manager>=4.0.1
 colorama>=0.4.6
 requests>=2.31.0
 # pip install ocacaptcha  # optional: chỉ cần nếu dùng CAPTCHA_API_KEY
+pillow>=10.0.0
