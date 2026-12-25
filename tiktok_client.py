@@ -243,9 +243,10 @@ class TikTokClient:
                 continue
         return []
 
-    def get_conversation_elements(self):
+    def get_conversation_elements(self, timeout=8):
         """Find all conversation items in the inbox sidebar."""
         selectors = [
+            (By.CSS_SELECTOR, '[data-e2e="dm-new-conversation-item"]'),
             (By.XPATH, '//div[contains(@class, "DivItemWrapper")]'),
             (By.XPATH, '//p[@data-e2e="dm-new-conversation-nickname"]/ancestor::div[contains(@class, "DivItemWrapper")]'),
             (By.CSS_SELECTOR, '[data-e2e="chat-item"]'),
@@ -256,18 +257,82 @@ class TikTokClient:
             (By.XPATH, '//div[contains(@class, "DivChatList")]//div[contains(@class, "Info")]'),
             (By.XPATH, '//ul[contains(@class, "chat")]//li'),
         ]
-        return self.find_all_elements_with_fallbacks(selectors)
+        deadline = time.time() + timeout
+        while True:
+            items = self.find_all_elements_with_fallbacks(selectors)
+            if items or time.time() >= deadline:
+                return items
+            time.sleep(0.4)
+
+    def _current_chat_username(self):
+        """Username shown in the active chat header of the dm-new UI, or None."""
+        try:
+            for el in self.driver.find_elements(By.CSS_SELECTOR, 'p[data-e2e="chat-uniqueid"]'):
+                if el.is_displayed():
+                    name = (el.text or "").strip().lstrip("@")
+                    if re.fullmatch(r"[A-Za-z0-9._-]+", name):
+                        return name
+        except Exception:
+            pass
+        return None
+
+    def _scroll_conversation_list(self, to_top=False, delta=500):
+        """Scroll the inbox conversation list (dm-new virtualized list first, old selectors as fallback)."""
+        try:
+            return bool(self.driver.execute_script("""
+                const root = document.querySelector('[data-e2e="dm-new-conversation-list"]');
+                const scrollable = (node) => {
+                    const oy = getComputedStyle(node).overflowY;
+                    return /(auto|scroll)/.test(oy) && node.scrollHeight > node.clientHeight + 10;
+                };
+                let el = null;
+                if (root) {
+                    for (const node of [root, ...root.querySelectorAll('*')]) {
+                        if (scrollable(node)) { el = node; break; }
+                    }
+                }
+                if (!el) {
+                    const olds = document.querySelectorAll('div[class*="ChatList"], div[class*="chat-list"], ul[class*="chat"], div[role="list"], div[class*="DivSideNav"]');
+                    for (const node of olds) { if (scrollable(node)) { el = node; break; } }
+                }
+                if (!el) return false;
+                if (arguments[0]) { el.scrollTop = 0; } else { el.scrollTop += arguments[1]; }
+                return true;
+            """, bool(to_top), delta))
+        except Exception:
+            return False
 
     def extract_username_from_conversation(self, element=None):
         """Extract the recipient's username from the currently active chat header."""
         try:
+            new_ui = bool(self.driver.find_elements(By.CSS_SELECTOR, '[data-e2e="dm-new-conversation-list"]'))
+            before = self._current_chat_username() if new_ui else None
             if element:
-                self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", element)
-                time.sleep(0.3)
-                self.driver.execute_script("arguments[0].click();", element)
+                if new_ui:
+                    # dm-new list is virtualized: JS click works without scrolling a node the list may recycle
+                    self.driver.execute_script("arguments[0].click();", element)
+                else:
+                    self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", element)
+                    time.sleep(0.3)
+                    self.driver.execute_script("arguments[0].click();", element)
+            if new_ui:
+                if element:
+                    # Header keeps the previous chat until the clicked one renders: wait for the change
+                    deadline = time.time() + 4
+                    while time.time() < deadline:
+                        current = self._current_chat_username()
+                        if current and current != before:
+                            return current
+                        time.sleep(0.15)
+                return self._current_chat_username()
+            if element:
                 time.sleep(1.2)
 
-            # 1. Target the active chat header specifically
+            current = self._current_chat_username()
+            if current:
+                return current
+
+            # 1. Target the active chat header specifically (old DOM)
             headers = self.driver.find_elements(
                 By.XPATH,
                 '//div[contains(@class, "DivChatHeader") or contains(@class, "ChatRoomHeader")]'
@@ -310,7 +375,7 @@ class TikTokClient:
 
         for _ in range(scroll_rounds):
             try:
-                self.driver.execute_script("window.scrollBy(0, 800);")
+                self._scroll_conversation_list(delta=800)
                 time.sleep(1.5)
             except Exception:
                 pass
@@ -332,12 +397,7 @@ class TikTokClient:
         # Collect first so the sidebar DOM is not re-rendered mid-scan by a save.
         for idx, item in enumerate(items):
             try:
-                self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
-                time.sleep(0.3)
-                self.driver.execute_script("arguments[0].click();", item)
-                time.sleep(1.2)
-
-                username = self.extract_username_from_conversation()
+                username = self.extract_username_from_conversation(item)
                 if not username or username.lower() in found_users:
                     continue
 
@@ -347,7 +407,7 @@ class TikTokClient:
                 # Check inside chat room for stickers / flames (prefer chat room, not sidebar)
                 chat_room = self.driver.find_elements(
                     By.CSS_SELECTOR,
-                    'div[class*="DivChatRoom"], div[class*="ChatRoom"], div[class*="MessageList"]',
+                    'div[class*="DivChatRoom"], div[class*="ChatRoom"], div[class*="MessageList"], [data-e2e="dm-new-message-list"]',
                 )
                 stickers = self.driver.find_elements(
                     By.XPATH,
@@ -454,7 +514,7 @@ class TikTokClient:
         """Return the current text inside the chat composer, or None if not found."""
         try:
             return self.driver.execute_script("""
-                const el = document.querySelector('.public-DraftEditor-content, div[contenteditable="true"][role="textbox"], [data-e2e="chat-input"]');
+                const el = document.querySelector('[data-e2e="dm-new-input-editor"] .public-DraftEditor-content, .public-DraftEditor-content, div[contenteditable="true"][role="textbox"], [data-e2e="chat-input"]');
                 if (!el) return null;
                 return (el.innerText || el.textContent || '').trim();
             """)
@@ -467,7 +527,7 @@ class TikTokClient:
             needle = " ".join(str(msg).split())
             return bool(self.driver.execute_script("""
                 const needle = arguments[0];
-                const nodes = document.querySelectorAll('[class*="DivMessage"], [class*="ChatMessage"], [class*="MessageContent"], [data-e2e*="message"]');
+                const nodes = document.querySelectorAll('[data-e2e="dm-new-message-text"], [class*="DivMessage"], [class*="ChatMessage"], [class*="MessageContent"], [data-e2e*="message"]');
                 for (const n of nodes) {
                     const t = (n.innerText || n.textContent || '').replace(/\\s+/g, ' ').trim();
                     if (t && t.includes(needle)) return true;
@@ -500,8 +560,8 @@ class TikTokClient:
     def _click_send_button(self):
         try:
             return bool(self.driver.execute_script("""
-                const btn = document.querySelector('[data-e2e="chat-send-button"], button[aria-label="Send"], div[class*="SendButton"]');
-                if (btn) { btn.click(); return true; }
+                const btn = document.querySelector('[data-e2e="dm-new-send-btn"], [data-e2e="chat-send-button"], button[aria-label="Send"], div[class*="SendButton"]');
+                if (btn) { (btn.closest('[role="button"], button') || btn).click(); return true; }
                 return false;
             """))
         except Exception:
@@ -513,10 +573,7 @@ class TikTokClient:
 
         # Reset sidebar scroll to top before searching
         try:
-            self.driver.execute_script("""
-                const lists = document.querySelectorAll('div[class*="ChatList"], div[class*="chat-list"], ul[class*="chat"], div[role="list"], div[class*="DivSideNav"]');
-                lists.forEach(l => l.scrollTop = 0);
-            """)
+            self._scroll_conversation_list(to_top=True)
             time.sleep(0.5)
         except Exception:
             pass
@@ -525,19 +582,32 @@ class TikTokClient:
         items = self.get_conversation_elements()
         if len(items) < 3:
             time.sleep(2)
-            self.driver.execute_script("window.scrollBy(0, 400);")
+            self._scroll_conversation_list(delta=400)
             time.sleep(1)
             items = self.get_conversation_elements()
 
         target_found = False
         target_item = None
 
-        # Prioritize sidebar items containing username in text
+        friend_nickname = ""
+        try:
+            from friends_manager import load_friends
+            for f in load_friends():
+                if f.get("username", "").lower() == user_clean.lower():
+                    nick = (f.get("nickname") or "").strip()
+                    if nick and nick.lower() != user_clean.lower():
+                        friend_nickname = nick.lower()
+                    break
+        except Exception:
+            pass
+
+        # Prioritize sidebar items containing username (or saved nickname) in text
         candidate_items = []
         other_items = []
         for it in items:
             try:
-                if user_clean.lower() in (it.text or "").lower():
+                txt = (it.text or "").lower()
+                if user_clean.lower() in txt or (friend_nickname and friend_nickname in txt):
                     candidate_items.append(it)
                 else:
                     other_items.append(it)
@@ -547,12 +617,7 @@ class TikTokClient:
 
         for item in ordered_items:
             try:
-                self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
-                time.sleep(0.3)
-                self.driver.execute_script("arguments[0].click();", item)
-                time.sleep(1.2)
-
-                current_user = self.extract_username_from_conversation()
+                current_user = self.extract_username_from_conversation(item)
                 if current_user and current_user.lower() == user_clean.lower():
                     target_found = True
                     target_item = item
@@ -563,19 +628,12 @@ class TikTokClient:
         # Scroll the sidebar list down to discover older conversations
         if not target_found:
             for _ in range(4):
-                self.driver.execute_script("""
-                    const lists = document.querySelectorAll('div[class*="ChatList"], div[class*="chat-list"], ul[class*="chat"], div[role="list"], div[class*="DivSideNav"]');
-                    lists.forEach(l => l.scrollTop += 500);
-                """)
+                self._scroll_conversation_list(delta=500)
                 time.sleep(1.2)
                 more_items = self.get_conversation_elements()
                 for item in more_items:
                     try:
-                        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
-                        time.sleep(0.3)
-                        self.driver.execute_script("arguments[0].click();", item)
-                        time.sleep(1.2)
-                        current_user = self.extract_username_from_conversation()
+                        current_user = self.extract_username_from_conversation(item)
                         if current_user and current_user.lower() == user_clean.lower():
                             target_found = True
                             target_item = item
@@ -591,6 +649,8 @@ class TikTokClient:
 
         # 3. Locate chat input; composer can lag behind chat header, so re-open and retry
         input_selectors = [
+            (By.CSS_SELECTOR, '[data-e2e="dm-new-input-editor"] .public-DraftEditor-content[contenteditable="true"]'),
+            (By.CSS_SELECTOR, '[data-e2e="dm-new-input-editor"] [contenteditable="true"][role="textbox"]'),
             (By.XPATH, '//div[contains(@class, "public-DraftEditor-content") and @contenteditable="true"]'),
             (By.XPATH, '//div[@contenteditable="true" and @role="textbox"]'),
             (By.XPATH, '//div[@contenteditable="true"]'),

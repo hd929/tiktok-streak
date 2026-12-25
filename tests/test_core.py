@@ -120,6 +120,8 @@ class ScanFriendStateTests(unittest.TestCase):
             def get_conversation_elements(self):
                 return [FakeItem("alice"), FakeItem("carol")]
             def extract_username_from_conversation(self, element=None):
+                if element is not None:
+                    return element.username
                 return self.driver.current
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -230,6 +232,84 @@ class CookieTests(unittest.TestCase):
             d = FakeDriver()
             with mock.patch.object(Config, "TIKTOK_SESSION_ID", ""), mock.patch.object(Config, "TIKTOK_COOKIE_RAW", ""):
                 self.assertFalse(browser.load_cookies(d, path))
+
+
+class NewDmUiTests(unittest.TestCase):
+    def setUp(self):
+        orig_sleep = tiktok_client.time.sleep
+        tiktok_client.time.sleep = lambda *_: None
+        self.addCleanup(setattr, tiktok_client.time, "sleep", orig_sleep)
+
+    def _client(self, driver):
+        client = tiktok_client.TikTokClient(driver, None)
+        client.history = None
+        return client
+
+    def test_get_conversation_elements_prefers_dm_new_selector(self):
+        class Item:
+            def is_displayed(self):
+                return True
+
+        class Driver:
+            def __init__(self):
+                self.queries = []
+            def find_elements(self, by, pattern):
+                self.queries.append(pattern)
+                if pattern == '[data-e2e="dm-new-conversation-item"]':
+                    return [Item(), Item()]
+                return []
+
+        d = Driver()
+        items = self._client(d).get_conversation_elements(timeout=0)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(d.queries[0], '[data-e2e="dm-new-conversation-item"]')
+
+    def test_current_chat_username_parses_header(self):
+        class Header:
+            def __init__(self, text, shown=True):
+                self.text = text
+                self.shown = shown
+            def is_displayed(self):
+                return self.shown
+
+        class Driver:
+            def __init__(self, headers):
+                self.headers = headers
+            def find_elements(self, by, pattern):
+                return self.headers if pattern == 'p[data-e2e="chat-uniqueid"]' else []
+
+        self.assertEqual(self._client(Driver([Header("@alice")]))._current_chat_username(), "alice")
+        self.assertIsNone(self._client(Driver([Header("@hidden", False)]))._current_chat_username())
+        self.assertIsNone(self._client(Driver([Header("")]))._current_chat_username())
+
+    def test_extract_username_waits_for_header_change_after_click(self):
+        class Item:
+            def get_attribute(self, name):
+                return "0:1:1:2"
+
+        class Header:
+            def __init__(self, text):
+                self.text = text
+            def is_displayed(self):
+                return True
+
+        class Driver:
+            def __init__(self):
+                self.active = "olduser"
+            def find_elements(self, by, pattern):
+                if pattern == '[data-e2e="dm-new-conversation-list"]':
+                    return [object()]
+                if pattern == 'p[data-e2e="chat-uniqueid"]':
+                    return [Header("@" + self.active)]
+                return []
+            def execute_script(self, script, *args):
+                if "click()" in script:
+                    self.active = "newuser"
+                return None
+
+        self.assertEqual(
+            self._client(Driver()).extract_username_from_conversation(Item()), "newuser"
+        )
 
 
 if __name__ == "__main__":
